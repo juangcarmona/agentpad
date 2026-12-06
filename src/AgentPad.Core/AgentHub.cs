@@ -19,11 +19,15 @@ namespace AgentPad.Core
         private readonly Board _board = new();
         private readonly Choreographer _choreographer = new();
         private readonly Boolean[] _animated = new Boolean[Board.Keys];
+        private readonly String[] _signatures = new String[Board.Keys];
         private readonly Func<Double> _clock;
+        private readonly IReadOnlyList<LauncherSpec> _launchers;
         private Timer _refreshTimer;
         private Timer _animTimer;
         private FileSystemWatcher _watcher;
         private Int32 _pendingRefresh;
+        private Int32 _inRefresh;
+        private Int32 _inAnimTick;
         private Int32 _waitingCursor;
 
         public AgentHub(SlotStore store = null, Func<Double> clock = null)
@@ -31,9 +35,10 @@ namespace AgentPad.Core
             this._store = store ?? new SlotStore(SlotStore.DefaultDir);
             this._clock = clock ?? (() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0);
             this.Settings = PadSettings.Load();
+            this._launchers = this.Settings.Launchpad ? Launchpad.Resolve(this.Settings.Launchers) : null;
         }
 
-        /// <summary>Raised (on a timer thread) when key <c>i</c> should be redrawn.</summary>
+        /// <summary>Raised when key <c>i</c> has actually changed and should be redrawn.</summary>
         public event Action<Int32> KeyChanged;
 
         /// <summary>Raised when the number of agents waiting on you changes.</summary>
@@ -45,9 +50,15 @@ namespace AgentPad.Core
 
         public void Start()
         {
+            this.Stop();
             Directory.CreateDirectory(this._store.Directory);
+            lock (this._gate)
+            {
+                Array.Clear(this._signatures, 0, Board.Keys);
+            }
+
             this.Refresh();
-            this._refreshTimer = new Timer(_ => this.Refresh(), null, 1000, 1000);
+            this._refreshTimer = new Timer(_ => this.RefreshTimerTick(), null, 1000, 1000);
             var period = (Int32)Math.Round(1000.0 / Math.Clamp(this.Settings.Fps, 2, 30));
             this._animTimer = new Timer(_ => this.AnimationTick(), null, period, period);
 
@@ -69,26 +80,60 @@ namespace AgentPad.Core
             }
         }
 
-        public void Dispose()
+        public void Stop()
         {
             this._refreshTimer?.Dispose();
+            this._refreshTimer = null;
             this._animTimer?.Dispose();
+            this._animTimer = null;
             this._watcher?.Dispose();
+            this._watcher = null;
         }
 
+        public void Dispose() => this.Stop();
+
         // ── state ───────────────────────────────────────────────────────────────
+
+        private void RefreshTimerTick()
+        {
+            if (Interlocked.CompareExchange(ref this._inRefresh, 1, 0) != 0)
+            {
+                return;
+            }
+
+            try
+            {
+                this.Refresh();
+            }
+            finally
+            {
+                Interlocked.Exchange(ref this._inRefresh, 0);
+            }
+        }
 
         public void Refresh()
         {
             Int32 waiting;
+            var dirty = new Boolean[Board.Keys];
             lock (this._gate)
             {
                 var now = this._clock();
                 var records = this._store.Load();
-                this._board.Update(records, (Int64)now);
+                this._board.Update(records, (Int64)now, this._launchers);
                 if (this.Settings.Shows)
                 {
                     this._choreographer.Update(this._board.Tiles, now);
+                }
+
+                var showActive = this._choreographer.Current?.IsActive(now) == true;
+                for (var i = 0; i < Board.Keys; i++)
+                {
+                    var sig = SignatureOf(this._board.Tiles[i], now, showActive);
+                    if (!String.Equals(sig, this._signatures[i], StringComparison.Ordinal))
+                    {
+                        this._signatures[i] = sig;
+                        dirty[i] = true;
+                    }
                 }
 
                 waiting = records.Count(r => r.State == AgentState.NeedsYou);
@@ -102,7 +147,45 @@ namespace AgentPad.Core
 
             for (var i = 0; i < Board.Keys; i++)
             {
-                this.KeyChanged?.Invoke(i);
+                if (dirty[i])
+                {
+                    this.KeyChanged?.Invoke(i);
+                }
+            }
+        }
+
+        /// <summary>Compact display fingerprint so idle/launchpad keys don't push redundant USB frames every second.</summary>
+        private static String SignatureOf(Tile tile, Double now, Boolean showActive)
+        {
+            if (showActive)
+            {
+                return "S:" + now.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture);
+            }
+
+            switch (tile.Kind)
+            {
+                case TileKind.Launcher:
+                    return "L:" + tile.Launcher.Id;
+                case TileKind.Overflow:
+                {
+                    var waiting = tile.Hidden.Any(r => r.State == AgentState.NeedsYou);
+                    var bucket = waiting ? (Int64)now : 0;
+                    return $"O:{tile.OnLaterPage}:{tile.Hidden.Count}:{bucket}:" +
+                           String.Join(",", tile.Hidden.Take(4).Select(h => (Int32)h.State));
+                }
+
+                case TileKind.Agent:
+                {
+                    var a = tile.Agent;
+                    var inState = Math.Max(0, now - a.Since);
+                    var fast = a.State == AgentState.Running || a.State == AgentState.NeedsYou || a.State == AgentState.Error
+                               || (a.State == AgentState.Done && inState < 2.0);
+                    var bucket = fast ? (Int64)now : (Int64)(inState / 15.0);
+                    return $"A:{a.Key}:{(Int32)a.State}:{a.Tool}:{a.Title}:{a.Detail}:{a.Event}:{a.Beats.Count}:{bucket}";
+                }
+
+                default:
+                    return "E";
             }
         }
 
@@ -123,18 +206,30 @@ namespace AgentPad.Core
 
         private void AnimationTick()
         {
-            Boolean showOn;
-            lock (this._gate)
+            if (Interlocked.CompareExchange(ref this._inAnimTick, 1, 0) != 0)
             {
-                showOn = this._choreographer.Current?.IsActive(this._clock()) == true;
+                return;
             }
 
-            for (var i = 0; i < Board.Keys; i++)
+            try
             {
-                if (showOn || this._animated[i])
+                Boolean showOn;
+                lock (this._gate)
                 {
-                    this.KeyChanged?.Invoke(i);
+                    showOn = this._choreographer.Current?.IsActive(this._clock()) == true;
                 }
+
+                for (var i = 0; i < Board.Keys; i++)
+                {
+                    if (showOn || this._animated[i])
+                    {
+                        this.KeyChanged?.Invoke(i);
+                    }
+                }
+            }
+            finally
+            {
+                Interlocked.Exchange(ref this._inAnimTick, 0);
             }
         }
 
@@ -158,7 +253,7 @@ namespace AgentPad.Core
 
         // ── actions ─────────────────────────────────────────────────────────────
 
-        /// <summary>A slot key was pressed: jump to that agent's terminal, or page through the overflow.</summary>
+        /// <summary>A slot key was pressed: jump to that agent's terminal, page through overflow, or trigger a launcher.</summary>
         public void Press(Int32 key)
         {
             Tile tile;
@@ -178,6 +273,12 @@ namespace AgentPad.Core
             else if (tile.Kind == TileKind.Agent)
             {
                 Focus(tile.Agent);
+            }
+            else if (tile.Kind == TileKind.Launcher)
+            {
+                var spec = tile.Launcher;
+                var cwd = this.Settings.LaunchpadCwd;
+                Task.Run(() => Launchpad.Launch(spec, cwd));
             }
         }
 
@@ -200,7 +301,7 @@ namespace AgentPad.Core
             return true;
         }
 
-        /// <summary>Removes finished sub-agents and sessions that are done or idle (they come back on their next event).</summary>
+        /// <summary>Removes finished, stopped and idle agents off the pad (active sessions come back on their next event).</summary>
         public Int32 ClearFinished()
         {
             var n = 0;
@@ -208,7 +309,7 @@ namespace AgentPad.Core
             {
                 foreach (var r in this._store.Load())
                 {
-                    if (r.State == AgentState.Done || r.State == AgentState.Idle || (r.IsSubagent && r.State == AgentState.Error))
+                    if (r.State == AgentState.Done || r.State == AgentState.Idle || r.State == AgentState.Error)
                     {
                         this._store.Delete(r.Key);
                         n++;
@@ -231,16 +332,20 @@ namespace AgentPad.Core
         private static void Focus(AgentRecord a)
         {
             var tty = a.Tty;
-            Task.Run(() => TerminalFocus.Focus(tty));
+            var pid = a.Pid;
+            Task.Run(() => TerminalFocus.Focus(tty, pid));
         }
     }
 
-    /// <summary>Optional ~/.agentboard/config.json: { "fps": 10, "animations": true, "shows": true }.</summary>
+    /// <summary>Optional ~/.agentboard/config.json: { "fps": 10, "animations": true, "shows": true, "launchpad": true, "launchpadCwd": "~/projects" }.</summary>
     public sealed class PadSettings
     {
         public Int32 Fps { get; set; } = 10;
         public Boolean Animations { get; set; } = true;
         public Boolean Shows { get; set; } = true;
+        public Boolean Launchpad { get; set; } = true;
+        public String LaunchpadCwd { get; set; } = "";
+        public List<String> Launchers { get; set; }
 
         public static PadSettings Load()
         {

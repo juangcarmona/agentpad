@@ -39,6 +39,10 @@ namespace AgentPad.Tests
             Run(nameof(TtyValidationBlocksInjection), TtyValidationBlocksInjection);
             Run(nameof(HubEndToEnd), HubEndToEnd);
             Run(nameof(ParentFireUsesSubagentActivity), ParentFireUsesSubagentActivity);
+            Run(nameof(EmptyBoardShowsLaunchpadAndExitsOnAgent), EmptyBoardShowsLaunchpadAndExitsOnAgent);
+            Run(nameof(LaunchpadAutoDetectsAppsAndQuotesSafely), LaunchpadAutoDetectsAppsAndQuotesSafely);
+            Run(nameof(IdleRefreshSkipsRedundantKeyRedraws), IdleRefreshSkipsRedundantKeyRedraws);
+            Run(nameof(OversizedSlotFilesAreSkipped), OversizedSlotFilesAreSkipped);
 
             Console.WriteLine();
             Console.WriteLine($"{_passed} passed, {Failures.Count} failed");
@@ -302,6 +306,10 @@ namespace AgentPad.Tests
             yield return Tile.Empty;
             yield return new Tile { Kind = TileKind.Overflow, Hidden = new[] { A("h", AgentState.NeedsYou), A("i", AgentState.Running) } };
             yield return new Tile { Kind = TileKind.Overflow, OnLaterPage = true };
+            foreach (var spec in Launchpad.AllBuiltIns)
+            {
+                yield return new Tile { Kind = TileKind.Launcher, Launcher = spec };
+            }
         }
 
         private static void RendersEveryStateAtEverySize()
@@ -346,6 +354,7 @@ namespace AgentPad.Tests
             Assert(Anim(AgentState.Running) && Anim(AgentState.NeedsYou) && Anim(AgentState.Error), "running / needs you / error animate");
             Assert(Anim(AgentState.Done, 0.3) && !Anim(AgentState.Done, 30), "done animates only while sparkling");
             Assert(!Anim(AgentState.Idle), "idle is static");
+            Assert(!KeyFace.Render(new Tile { Kind = TileKind.Launcher, Launcher = Launchpad.GetById("claude") }, 116, 116, 1000).Animated, "launcher is static");
         }
 
         private static void TextFitsAndClocksFormat()
@@ -396,6 +405,68 @@ namespace AgentPad.Tests
             Assert(hub.ClearFinished() == 1 && !File.Exists(Path.Combine(dir, "three.json")), "clear removes the done agent");
             Directory.Delete(dir, true);
         }
+
+        private static void EmptyBoardShowsLaunchpadAndExitsOnAgent()
+        {
+            var b = new Board();
+            var launchers = Launchpad.Resolve(null, _ => true);
+            b.Update(Array.Empty<AgentRecord>(), 1000, launchers);
+            Assert(b.Tiles.All(t => t.Kind == TileKind.Launcher), "all 9 keys are launchers when empty");
+            var ids = b.Tiles.Select(t => t.Launcher.Id).ToArray();
+            Assert(String.Join(",", ids) == "claude,agy,codex,copilot,gemini,cursor,vscode,iterm,terminal", "default order: " + String.Join(",", ids));
+
+            // A newly started session (even in idle SessionStart state) exits the launchpad immediately.
+            b.Update(new[] { A("s1", AgentState.Idle, ts: 1000, since: 1000) }, 1005, launchers);
+            Assert(b.Tiles[0].Kind == TileKind.Agent && b.Tiles[0].Agent.Key == "s1" && b.Tiles[1].Kind == TileKind.Empty, "active board shown");
+
+            // Once all sessions have been idle for over 15 minutes, the launchpad returns.
+            b.Update(new[] { A("s1", AgentState.Idle, ts: 1000, since: 1000) }, 1000 + 905, launchers);
+            Assert(b.Tiles.All(t => t.Kind == TileKind.Launcher), "dormant idle board returns to launchpad");
+        }
+
+        private static void LaunchpadAutoDetectsAppsAndQuotesSafely()
+        {
+            var ghosttyList = Launchpad.Resolve(null, app => app == "Ghostty");
+            Assert(ghosttyList[7].Id == "ghostty", "slot 8 picks Ghostty when iTerm2 isn't installed: " + ghosttyList[7].Id);
+
+            var custom = Launchpad.Resolve(new[] { "claude", "copilot", "my-agent" }, _ => false);
+            Assert(custom.Count == 3 && custom[1].Target.Contains("gh copilot") && custom[2].Title == "My-agent", "custom launchers");
+
+            var quoted = Launchpad.BuildShellCommand(Launchpad.GetById("claude"), "/tmp/dir with 'quotes' $(evil)");
+            Assert(quoted.StartsWith("cd '/tmp/dir with '\\''quotes'\\'' $(evil)' && "), "safe POSIX single-quoting: " + quoted);
+
+            var winList = Launchpad.Resolve(null, _ => false, isWindows: true);
+            Assert(winList[7].Id == "wt" && winList[8].Id == "pwsh", $"windows defaults: {winList[7].Id},{winList[8].Id}");
+            var psQuoted = Launchpad.BuildPowerShellCommand(Launchpad.GetById("claude"), @"C:\Users\o'neil\code");
+            Assert(psQuoted.Contains("Set-Location -LiteralPath 'C:\\Users\\o''neil\\code'"), "safe PowerShell single-quoting: " + psQuoted);
+        }
+
+        private static void IdleRefreshSkipsRedundantKeyRedraws()
+        {
+            var dir = Path.Combine(Path.GetTempPath(), "agentpad-quiet-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            var now = 9000.0;
+            var hub = new AgentHub(new SlotStore(dir, () => (Int64)now, _ => true), () => now);
+            var redraws = 0;
+            hub.KeyChanged += _ => redraws++;
+            hub.Refresh();
+            Assert(redraws == 9, "initial draw touches all 9 keys: " + redraws);
+            redraws = 0;
+            now += 1;
+            hub.Refresh();
+            Assert(redraws == 0, "unchanged launchpad triggers 0 USB redraws: " + redraws);
+            Directory.Delete(dir, true);
+        }
+
+        private static void OversizedSlotFilesAreSkipped()
+        {
+            var dir = Path.Combine(Path.GetTempPath(), "agentpad-dos-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(Path.Combine(dir, "huge.json"), new String('x', 80_000));
+            var store = new SlotStore(dir, () => 1000, _ => true);
+            Assert(store.Load().Count == 0, "oversized file safely ignored");
+            Directory.Delete(dir, true);
+        }
     }
 
     /// <summary>Writes frames of a scripted scenario for tools/preview.py to turn into a GIF and contact sheet.</summary>
@@ -407,13 +478,13 @@ namespace AgentPad.Tests
             const Int64 T0 = 100000;
             var frames = new List<Object>();
 
-            void Scene(String name, Func<Double, (List<AgentRecord> recs, Show show)> at, Double from, Double to, Double fps)
+            void Scene(String name, Func<Double, (List<AgentRecord> recs, Show show)> at, Double from, Double to, Double fps, IReadOnlyList<LauncherSpec> launchers = null)
             {
                 var board = new Board();
                 for (var t = from; t < to; t += 1 / fps)
                 {
                     var (recs, show) = at(t);
-                    board.Update(recs, (Int64)t);
+                    board.Update(recs, (Int64)t, launchers);
                     var keys = new List<Object>();
                     for (var i = 0; i < 9; i++)
                     {
@@ -448,6 +519,9 @@ namespace AgentPad.Tests
                 r.Beats.AddRange(beats.Select(b => (Int64)b));
                 return r;
             }
+
+            // Scene 0: idle Launchpad when no agents are running.
+            Scene("launchpad", _ => (new List<AgentRecord>(), null), T0, T0 + 0.05, 10, Launchpad.Resolve(null, _ => true));
 
             // Scene 1: a normal mixed board, 4 seconds.
             Scene("board", t =>

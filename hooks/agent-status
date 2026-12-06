@@ -52,6 +52,8 @@ for _ in 1 2 3 4 5 6; do
   P="$(ps -o ppid= -p "$P" 2>/dev/null | tr -d ' ')"
 done
 [ -n "$TTY" ] || TTY="$SHELL_TTY"   # called from a plain shell script: still jump to its terminal
+# Ephemeral CLI calls (agentpad working/wait/done from scripts) shouldn't vanish when their short-lived caller exits.
+if [ "${AGENTPAD_CLI:-0}" = "1" ]; then PID="${AGENTPAD_PID:-0}"; fi
 [ -n "$SID" ] || SID="pid$PID"
 
 BEAT=0
@@ -83,12 +85,21 @@ KEY="$(printf '%s' "$KEY" | tr -c 'A-Za-z0-9_.-' '_')"
 FILE="$DIR/$KEY.json"
 NOW="$(date +%s)"
 
+LOCK="$DIR/.lock.$KEY"
+[ -d "$LOCK" ] && find "$LOCK" -maxdepth 0 -mmin +1 -exec rmdir {} + 2>/dev/null
+got_lock=0
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+  if mkdir "$LOCK" 2>/dev/null; then got_lock=1; break; fi
+  sleep 0.01 2>/dev/null || break
+done
+
 PREV='{}'; [ -f "$FILE" ] && PREV="$(cat "$FILE" 2>/dev/null || echo '{}')"
-TMP="$(mktemp "$DIR/.tmp.XXXXXX")" || exit 0
+TMP="$(mktemp "$DIR/.tmp.XXXXXX")" || { [ "$got_lock" = 1 ] && rmdir "$LOCK" 2>/dev/null; exit 0; }
 printf '%s' "$PREV" | jq -c \
   --arg tool "$TOOL" --arg kind "$KIND" --arg session "$SID" --arg agent "$AID" --arg agent_type "$ATYPE" \
   --arg project "${PROJECT:-$(basename "$CWD")}" --arg cwd "$CWD" --arg state "$STATE" --arg event "$EVENT" \
-  --arg detail "$DETAIL" --arg tty "$TTY" --argjson pid "${PID:-0}" --argjson now "$NOW" --argjson beat "$BEAT" '
+  --arg detail "$DETAIL" --arg tty "$TTY" --argjson pid "${PID:-0}" --argjson now "$NOW" --argjson beat "$BEAT" \
+  --argjson cli "${AGENTPAD_CLI:-0}" '
   (if type == "object" then . else {} end) as $p |
   {
     tool: $tool, kind: $kind, session: $session, agent: $agent,
@@ -96,12 +107,13 @@ printf '%s' "$PREV" | jq -c \
     project: $project, cwd: $cwd, state: $state, event: $event,
     detail: (if $detail != "" then $detail elif $state == ($p.state // "") then ($p.detail // "") else "" end),
     tty: (if $tty != "" then $tty else ($p.tty // "") end),
-    pid: (if $pid > 0 then $pid else ($p.pid // 0) end),
+    pid: (if $cli == 1 then $pid elif $pid > 0 then $pid else ($p.pid // 0) end),
     ts: $now,
     since: (if $state == ($p.state // "") then ($p.since // $now) else $now end),
     beats: ((($p.beats // []) + (if $beat == 1 then [$now] else [] end)) | map(select(. > $now - 120)) | .[-24:])
   }' > "$TMP" 2>/dev/null && mv "$TMP" "$FILE" && chmod 600 "$FILE" 2>/dev/null
 rm -f "$TMP" 2>/dev/null
+[ "$got_lock" = 1 ] && rmdir "$LOCK" 2>/dev/null
 
 # Optional macOS banner (off by default; the keypad is the notifier). Enable with "banners": true in ~/.agentboard/config.json.
 if [ "$STATE" = needs_you ] && command -v osascript >/dev/null 2>&1 \

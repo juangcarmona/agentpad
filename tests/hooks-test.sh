@@ -76,7 +76,7 @@ echo "agentpad CLI"
 AP="$HERE/hooks/agentpad"
 mkdir -p "$HOME/work/myrepo" && cd "$HOME/work/myrepo"
 "$AP" working "refactoring auth" --tool cursor
-check "working → running, default id tool-folder" cursor-myrepo '.state=="running" and .tool=="cursor" and .project=="myrepo" and .detail=="refactoring auth" and (.beats|length)==1'
+check "working → running, default id tool-folder" cursor-myrepo '.state=="running" and .tool=="cursor" and .project=="myrepo" and .detail=="refactoring auth" and (.beats|length)==1 and .pid==0'
 "$AP" wait "OK to drop users_old?" --tool cursor
 check "wait → needs you with the question" cursor-myrepo '.state=="needs_you" and .detail=="OK to drop users_old?"'
 "$AP" working "scanning" --tool cursor --parent cursor-myrepo --id scan1 --role explorer

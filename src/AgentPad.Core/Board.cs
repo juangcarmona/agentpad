@@ -9,6 +9,7 @@ namespace AgentPad.Core
         Empty,
         Agent,
         Overflow,
+        Launcher,
     }
 
     public sealed class Tile
@@ -17,6 +18,7 @@ namespace AgentPad.Core
 
         public TileKind Kind { get; init; }
         public AgentRecord Agent { get; init; }
+        public LauncherSpec Launcher { get; init; }
 
         /// <summary>For the overflow tile: the agents not on screen, most urgent first.</summary>
         public IReadOnlyList<AgentRecord> Hidden { get; init; } = Array.Empty<AgentRecord>();
@@ -53,8 +55,29 @@ namespace AgentPad.Core
                    .ThenBy(r => r.State == AgentState.NeedsYou ? r.Since : -r.Ts)
                    .ThenBy(r => r.Key, StringComparer.Ordinal);
 
-        public void Update(IReadOnlyList<AgentRecord> records, Int64 now)
+        public static Boolean IsDormant(IReadOnlyList<AgentRecord> records, Int64 now) =>
+            records.Count == 0
+            || records.All(r => r.State == AgentState.Idle && now - r.Since > SlotStore.SessionDoneToIdle.TotalSeconds);
+
+        public void Update(IReadOnlyList<AgentRecord> records, Int64 now, IReadOnlyList<LauncherSpec> launchers = null)
         {
+            if (launchers != null && launchers.Count > 0 && IsDormant(records, now))
+            {
+                Array.Clear(this._assigned, 0, Keys);
+                this._hidden = new List<AgentRecord>();
+                this._page = 0;
+                var launchTiles = new Tile[Keys];
+                for (var i = 0; i < Keys; i++)
+                {
+                    launchTiles[i] = i < launchers.Count
+                        ? new Tile { Kind = TileKind.Launcher, Launcher = launchers[i] }
+                        : Tile.Empty;
+                }
+
+                this._tiles = launchTiles;
+                return;
+            }
+
             var byKey = records.ToDictionary(r => r.Key, r => r, StringComparer.Ordinal);
             var overflow = records.Count > Keys;
             var capacity = overflow ? Keys - 1 : Keys;

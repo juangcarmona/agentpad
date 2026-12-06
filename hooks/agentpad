@@ -28,6 +28,7 @@ set -u
 HOOK="$(dirname "$0")/agent-status"
 [ -x "$HOOK" ] || HOOK="$HOME/.agentboard/bin/agent-status"
 SLOTS="$HOME/.agentboard/slots"
+export AGENTPAD_CLI=1
 
 usage() { sed -n 2,27p "$0" | sed 's/^# \{0,1\}//'; }
 
@@ -90,8 +91,9 @@ case "$CMD" in
   run)
     [ ${#RUN[@]} -gt 0 ] || { echo "usage: agentpad run [options] -- <command...>" >&2; exit 2; }
     [ -n "$NAME" ] || NAME="$(basename "${RUN[0]}")"
+    export AGENTPAD_PID=$$
     working "${RUN[*]}"
-    last=0; lastline=""
+    last=0
     # Mirror the command's output, count each line as activity (at most one beat per second).
     set -o pipefail
     "${RUN[@]}" 2>&1 | while IFS= read -r line || [ -n "$line" ]; do
@@ -100,6 +102,7 @@ case "$CMD" in
       if [ "$now" -gt "$last" ]; then last=$now; send PreToolUse "" "${line:0:60}"; fi
     done
     code=$?
+    export AGENTPAD_PID=0
     if [ $code -eq 0 ]; then finish ok "${RUN[*]}: ok"; else finish fail "exit $code"; fi
     exit $code ;;
   list)
@@ -113,7 +116,7 @@ case "$CMD" in
     n=0
     for f in "$SLOTS"/*.json; do
       st="$(jq -r .state "$f" 2>/dev/null)"
-      if [ "$st" = done ] || [ "$st" = idle ]; then rm -f "$f"; n=$((n+1)); fi
+      if [ "$st" = done ] || [ "$st" = idle ] || [ "$st" = error ]; then rm -f "$f"; n=$((n+1)); fi
     done
     echo "cleared $n" ;;
   ""|-h|--help|help) usage ;;

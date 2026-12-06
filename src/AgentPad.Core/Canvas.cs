@@ -156,7 +156,8 @@ namespace AgentPad.Core
                 var ey = v[j].y - v[i].y;
                 var wx = px - v[i].x;
                 var wy = py - v[i].y;
-                var h = Math.Clamp(((wx * ex) + (wy * ey)) / ((ex * ex) + (ey * ey)), 0, 1);
+                var len2 = (ex * ex) + (ey * ey);
+                var h = len2 <= 1e-9 ? 0 : Math.Clamp(((wx * ex) + (wy * ey)) / len2, 0, 1);
                 var bx = wx - (ex * h);
                 var by = wy - (ey * h);
                 d = Math.Min(d, (bx * bx) + (by * by));

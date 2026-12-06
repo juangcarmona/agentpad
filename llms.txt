@@ -1,0 +1,28 @@
+# AgentPad
+
+> AgentPad is an open-source (MIT) Logi Options+ plugin and CLI hook bridge that turns a Logitech MX Creative Keypad (9 LCD keys) into a live status triage board, terminal switcher, and idle app launchpad for AI coding agents on macOS and Windows.
+
+AgentPad gives each concurrent coding agent session and sub-agent (Claude Code, OpenAI Codex CLI, Google Antigravity CLI `agy`, Gemini CLI, GitHub Copilot CLI, Cursor, Aider, or custom scripts) its own dedicated LCD key. Visual animations encode live telemetry: a campfire scales with tool-call velocity (revealing stalled runs), a sleeping chibi cat highlights permission prompts and wakes up if left waiting over 2 minutes, green sparkles mark completion, and pressing a key focuses that agent's exact terminal tab or window. When no agents are running, the 9 keys automatically act as a customizable one-tap Launchpad.
+
+- Repository: https://github.com/rickcrawford/agentpad
+- Releases (macOS & Windows, no .NET SDK required): https://github.com/rickcrawford/agentpad/releases/latest
+- Compatible Hardware: [Logitech MX Creative Keypad](https://link.amazon/B08f9yW2Y) (affiliate link), MX Creative Console, Loupedeck Live / CT
+- License: MIT
+
+## Core Capabilities
+
+- **Zero-config lifecycle hooks:** `scripts/install.sh` (macOS) and `scripts/install.ps1` (Windows) automatically configure non-blocking, silent, atomic hooks for Claude Code, Codex CLI, Antigravity CLI (`agy`), and Gemini CLI.
+- **Universal `agentpad` CLI:** Any editor, agent, or CI runner can report status with `agentpad working`, `agentpad wait`, `agentpad done`, `agentpad error`, `agentpad end`, or wrap commands via `agentpad run -- <cmd>`.
+- **One-press terminal focus:** Selects the exact `iTerm2` or `Terminal.app` tab by TTY on macOS, or focuses the owning `WindowsTerminal` / `PowerShell` / IDE window by process ancestry on Windows.
+- **Idle Launchpad:** Automatically populates the 9 LCD keys with vector icons for `claude`, `agy`, `codex`, `copilot`, `gemini`, `cursor`, `vscode`, `iterm`/`wt`/`ghostty`/`warp`, and `terminal`/`pwsh` when no agents are active.
+- **Dependency-free renderer:** Custom C# signed-distance-field (SDF) anti-aliased 2D rasterizer and PNG encoder (`AgentPad.Core`) with cross-key animations (including a full-pad 3x3 "Giant Cat" show when all agents are busy).
+
+## Documentation & Key Files
+
+- [README.md](https://raw.githubusercontent.com/rickcrawford/agentpad/main/README.md): Overview, visual key legend, macOS & Windows installation, and configuration.
+- [AGENTS.md](https://raw.githubusercontent.com/rickcrawford/agentpad/main/AGENTS.md): Instructions both for agents reporting status to AgentPad and for agents contributing to this repository.
+- [docs/AGENT_INSTRUCTIONS.md](https://raw.githubusercontent.com/rickcrawford/agentpad/main/docs/AGENT_INSTRUCTIONS.md): Copy-paste prompt block for Cursor/Aider/custom agents, `agentpad` CLI flags, and the `~/.agentboard/slots/<id>.json` file specification.
+- [scripts/install.sh](https://raw.githubusercontent.com/rickcrawford/agentpad/main/scripts/install.sh): macOS hook installer and `.lplug4` launcher (`--dry-run`, `--hooks-only`, `--uninstall`).
+- [scripts/install.ps1](https://raw.githubusercontent.com/rickcrawford/agentpad/main/scripts/install.ps1): Windows PowerShell hook installer (`-DryRun`, `-HooksOnly`, `-Uninstall`).
+- [hooks/agentpad](https://raw.githubusercontent.com/rickcrawford/agentpad/main/hooks/agentpad): Standalone POSIX CLI for reporting agent state.
+- [hooks/agentpad.ps1](https://raw.githubusercontent.com/rickcrawford/agentpad/main/hooks/agentpad.ps1): Standalone Windows PowerShell CLI for reporting agent state.

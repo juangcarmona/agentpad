@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds AgentPad in Release mode and packages distributable artifacts into dist/:
-#   dist/AgentPad.lplug4          Logitech Options+ plugin package (double-click to install)
-#   dist/agentpad-macos.tar.gz    Complete bundle: AgentPad.lplug4 + hooks + CLI + installer (no .NET SDK needed)
+#   dist/AgentPad.lplug4          Logitech Options+ plugin package (macOS & Windows)
+#   dist/agentpad-macos.tar.gz    macOS bundle: AgentPad.lplug4 + bash hooks + installer (no .NET SDK needed)
+#   dist/agentpad-windows.zip     Windows bundle: AgentPad.lplug4 + PowerShell hooks + installer (no .NET SDK or jq needed)
 #   dist/SHA256SUMS               Checksums for release verification
 #
 # Usage: bash scripts/pack.sh [version]
@@ -41,26 +42,40 @@ else
   (cd "$OUT_DIR" && zip -qr "$LPLUG" metadata bin)
 fi
 
-STAGE="$DIST_DIR/agentpad-$VERSION"
-mkdir -p "$STAGE/hooks" "$STAGE/scripts" "$STAGE/docs"
-cp "$LPLUG" "$STAGE/AgentPad.lplug4"
-cp hooks/agent-status hooks/agentpad "$STAGE/hooks/"
-chmod 755 "$STAGE/hooks/agent-status" "$STAGE/hooks/agentpad"
-cp scripts/install.sh scripts/demo.sh "$STAGE/scripts/"
-chmod 755 "$STAGE/scripts/install.sh" "$STAGE/scripts/demo.sh"
-cp docs/AGENT_INSTRUCTIONS.md "$STAGE/docs/"
-cp README.md LICENSE "$STAGE/"
+# 1. macOS bundle
+MAC_STAGE="$DIST_DIR/agentpad-$VERSION"
+mkdir -p "$MAC_STAGE/hooks" "$MAC_STAGE/scripts" "$MAC_STAGE/docs"
+cp "$LPLUG" "$MAC_STAGE/AgentPad.lplug4"
+cp hooks/agent-status hooks/agentpad "$MAC_STAGE/hooks/"
+chmod 755 "$MAC_STAGE/hooks/agent-status" "$MAC_STAGE/hooks/agentpad"
+cp scripts/install.sh scripts/demo.sh "$MAC_STAGE/scripts/"
+chmod 755 "$MAC_STAGE/scripts/install.sh" "$MAC_STAGE/scripts/demo.sh"
+cp docs/AGENT_INSTRUCTIONS.md "$MAC_STAGE/docs/"
+cp README.md LICENSE AGENTS.md llms.txt "$MAC_STAGE/"
 
 TARBALL="$DIST_DIR/agentpad-macos.tar.gz"
 tar -C "$DIST_DIR" -czf "$TARBALL" "agentpad-$VERSION"
-rm -rf "$STAGE"
+rm -rf "$MAC_STAGE"
+
+# 2. Windows bundle
+WIN_STAGE="$DIST_DIR/agentpad-$VERSION-windows"
+mkdir -p "$WIN_STAGE/hooks" "$WIN_STAGE/scripts" "$WIN_STAGE/docs"
+cp "$LPLUG" "$WIN_STAGE/AgentPad.lplug4"
+cp hooks/agent-status.ps1 hooks/agentpad.ps1 hooks/agentpad.cmd "$WIN_STAGE/hooks/"
+cp scripts/install.ps1 "$WIN_STAGE/scripts/"
+cp docs/AGENT_INSTRUCTIONS.md "$WIN_STAGE/docs/"
+cp README.md LICENSE AGENTS.md llms.txt "$WIN_STAGE/"
+
+WINZIP="$DIST_DIR/agentpad-windows.zip"
+(cd "$DIST_DIR" && zip -qr "$WINZIP" "agentpad-$VERSION-windows")
+rm -rf "$WIN_STAGE"
 
 (
   cd "$DIST_DIR"
   if command -v shasum >/dev/null 2>&1; then
-    shasum -a 256 AgentPad.lplug4 agentpad-macos.tar.gz > SHA256SUMS
+    shasum -a 256 AgentPad.lplug4 agentpad-macos.tar.gz agentpad-windows.zip > SHA256SUMS
   elif command -v sha256sum >/dev/null 2>&1; then
-    sha256sum AgentPad.lplug4 agentpad-macos.tar.gz > SHA256SUMS
+    sha256sum AgentPad.lplug4 agentpad-macos.tar.gz agentpad-windows.zip > SHA256SUMS
   fi
 )
 

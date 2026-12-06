@@ -64,7 +64,11 @@ understands the Claude Code, Codex, Gemini CLI and Antigravity payload shapes, s
 copies one of those formats works as is:
 
 ```bash
+# macOS / Linux:
 ~/.agentboard/bin/agent-status <toolname>    # hook JSON on stdin
+
+# Windows PowerShell:
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "$HOME\.agentboard\bin\agent-status.ps1" <toolname>
 ```
 
 ### The file format, for anything else

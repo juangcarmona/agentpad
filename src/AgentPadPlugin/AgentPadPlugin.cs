@@ -41,7 +41,7 @@ namespace Loupedeck.AgentPadPlugin
         {
             if (SharedHub.IsValueCreated)
             {
-                Hub.Dispose();
+                Hub.Stop();
             }
         }
     }

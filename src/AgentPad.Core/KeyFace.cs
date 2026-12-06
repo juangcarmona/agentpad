@@ -89,6 +89,9 @@ namespace AgentPad.Core
                 case TileKind.Overflow:
                     animated = DrawOverflow(c, texts, tile, s, nowSeconds);
                     break;
+                case TileKind.Launcher:
+                    Launchpad.DrawTile(c, texts, tile.Launcher, s);
+                    break;
                 default:
                     c.StrokeRoundRect(2 * s, 2 * s, width - (4 * s), height - (4 * s), 10 * s, 1.2 * s, Theme.Dim.WithAlpha(0.6));
                     break;

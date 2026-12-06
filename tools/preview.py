@@ -84,6 +84,11 @@ def main():
     stills = []
     for name, fs in scenes.items():
         imgs = [draw_pad(frames_dir, f).convert("RGB") for f in fs]
+        if len(imgs) == 1:
+            imgs[0].save(out / f"{name}.png")
+            stills.append((name, imgs[0]))
+            print(f"{name}.png: 1 frame")
+            continue
         dt = (fs[1]["t"] - fs[0]["t"]) if len(fs) > 1 else 0.1
         imgs[0].save(out / f"{name}.gif", save_all=True, append_images=imgs[1:], duration=int(dt * 1000), loop=0)
         for pick in (0.15, 0.5, 0.8):

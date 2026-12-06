@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
 
@@ -30,14 +30,31 @@ jobs:
       - name: Run C# core & renderer tests
         run: dotnet run --project tests/AgentPad.Tests
 
-      - name: Run hook & CLI tests
+      - name: Run bash hook & CLI tests (macOS / Linux)
+        if: runner.os != 'Windows'
         run: bash tests/hooks-test.sh
+
+      - name: Run PowerShell hook & CLI smoke tests (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:HOME = Join-Path $env:RUNNER_TEMP "agentpad-win-test"
+          New-Item -ItemType Directory -Force -Path $env:HOME | Out-Null
+          & ./hooks/agentpad.ps1 working "compiling" --tool claude --id win1 --name myapp
+          $slot = Get-Content -Raw (Join-Path $env:HOME ".agentboard/slots/win1.json") | ConvertFrom-Json
+          if ($slot.state -ne "running" -or $slot.project -ne "myapp") { throw "Unexpected slot: $($slot | ConvertTo-Json)" }
+          & ./hooks/agentpad.ps1 wait "Approve deploy?" --tool claude --id win1
+          $slot = Get-Content -Raw (Join-Path $env:HOME ".agentboard/slots/win1.json") | ConvertFrom-Json
+          if ($slot.state -ne "needs_you") { throw "Expected needs_you: $($slot.state)" }
+          & ./hooks/agentpad.ps1 done "Shipped" --tool claude --id win1
+          & ./hooks/agentpad.ps1 clear
+          if (Test-Path (Join-Path $env:HOME ".agentboard/slots/win1.json")) { throw "Expected clear to remove done slot" }
 
       - name: Compile check against stub API
         run: dotnet build -c Release -p:StubPluginApi=true src/AgentPadPlugin/AgentPadPlugin.csproj
 
   package:
-    name: Package .lplug4 & Release Bundle
+    name: Package .lplug4 & Release Bundles
     runs-on: macos-latest
     needs: test
     permissions:
@@ -57,7 +74,7 @@ jobs:
           dotnet tool install --global LogiPluginTool
           echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
 
-      - name: Build, pack, and verify .lplug4 + bundle
+      - name: Build, pack, and verify .lplug4 + OS bundles
         run: bash scripts/pack.sh
 
       - name: Upload build artifacts
@@ -67,6 +84,7 @@ jobs:
           path: |
             dist/AgentPad.lplug4
             dist/agentpad-macos.tar.gz
+            dist/agentpad-windows.zip
             dist/SHA256SUMS
           if-no-files-found: error
 
@@ -77,6 +95,7 @@ jobs:
           subject-path: |
             dist/AgentPad.lplug4
             dist/agentpad-macos.tar.gz
+            dist/agentpad-windows.zip
 
   release:
     name: Publish GitHub Release
@@ -99,4 +118,5 @@ jobs:
           files: |
             dist/AgentPad.lplug4
             dist/agentpad-macos.tar.gz
+            dist/agentpad-windows.zip
             dist/SHA256SUMS

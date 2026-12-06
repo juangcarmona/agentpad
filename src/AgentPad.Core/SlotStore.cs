@@ -15,6 +15,8 @@ namespace AgentPad.Core
         public static readonly TimeSpan SubagentDoneTtl = TimeSpan.FromMinutes(10);
         public static readonly TimeSpan SessionDoneToIdle = TimeSpan.FromMinutes(15);
         public static readonly TimeSpan StaleTtl = TimeSpan.FromHours(12);
+        public const Int64 MaxSlotFileBytes = 65536;
+        public const Int32 MaxSlotFiles = 256;
 
         private readonly String _dir;
         private readonly Func<Int64> _now;
@@ -41,10 +43,16 @@ namespace AgentPad.Core
                 return list;
             }
 
-            foreach (var path in System.IO.Directory.GetFiles(this._dir, "*.json"))
+            foreach (var path in System.IO.Directory.EnumerateFiles(this._dir, "*.json").Take(MaxSlotFiles))
             {
                 try
                 {
+                    var info = new FileInfo(path);
+                    if (info.Length <= 0 || info.Length > MaxSlotFileBytes)
+                    {
+                        continue;
+                    }
+
                     var key = Path.GetFileNameWithoutExtension(path);
                     list.Add(AgentRecord.Parse(key, File.ReadAllText(path)));
                 }
@@ -53,6 +61,8 @@ namespace AgentPad.Core
                     // Half-written or foreign file: skip it this round; the hook writes atomically.
                 }
             }
+
+            SweepStaleTempEntries(this._dir);
 
             var keep = Apply(list, this._now(), this._isAlive, out var expired);
             foreach (var key in expired)
@@ -140,6 +150,37 @@ namespace AgentPad.Core
             catch (Exception)
             {
                 return false;
+            }
+        }
+
+        private static void SweepStaleTempEntries(String dir)
+        {
+            try
+            {
+                var cutoff = DateTime.UtcNow.AddSeconds(-60);
+                foreach (var entry in System.IO.Directory.EnumerateFileSystemEntries(dir, ".*"))
+                {
+                    var name = Path.GetFileName(entry);
+                    if (!name.StartsWith(".tmp.", StringComparison.Ordinal) && !name.StartsWith(".lock.", StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    if (System.IO.Directory.GetLastWriteTimeUtc(entry) < cutoff)
+                    {
+                        if (System.IO.Directory.Exists(entry))
+                        {
+                            System.IO.Directory.Delete(entry, true);
+                        }
+                        else
+                        {
+                            File.Delete(entry);
+                        }
+                    }
+                }
+            }
+            catch (Exception)
+            {
             }
         }
     }

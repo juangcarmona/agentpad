@@ -1,165 +1,108 @@
 # AgentPad
 
-Nine live keys for your coding agents and their sub-agents, on a Logitech MX Creative Keypad.
+Turn a **[Logitech MX Creative Keypad](https://link.amazon/B08f9yW2Y)** *(affiliate link)* into a live mission-control deck and launcher for your AI coding agents on **macOS** and **Windows**.
 
-![The board](docs/board.gif)
+Stop hunting through a dozen terminal tabs to find which agent finished and which one has been waiting five minutes on a permission prompt. AgentPad gives every session and sub-agent its own live LCD key—and turns into a one-tap **Launchpad** whenever nothing is running.
 
-Each key is one agent or sub-agent (Claude Code, Codex, Antigravity CLI, Gemini CLI, or anything
-that calls the `agentpad` CLI). It shows what that agent is doing, and pressing the key jumps to
-its terminal tab.
+![AgentPad modes on the MX Creative Keypad](docs/screenshot.png)
 
-| Key looks like | Meaning |
+## Why AgentPad
+
+- **Instant triage across agents:** Works out of the box with **Claude Code**, **Codex CLI**, **Antigravity CLI (`agy`)**, and **Gemini CLI**, plus Cursor, Aider, Copilot, CI jobs, or any script via the `agentpad` CLI.
+- **One press jumps to the right terminal:** Focuses the exact tab in **iTerm2** or **Terminal.app** on macOS, or the owning **Windows Terminal / PowerShell / IDE** window on Windows.
+- **Idle Launchpad:** When no agents are active, the nine keys launch **Claude**, **Antigravity**, **Codex**, **GitHub Copilot**, **Gemini**, **Cursor**, **VS Code**, **iTerm2 / Windows Terminal**, and **Terminal / PowerShell**.
+- **At-a-glance telemetry, not text walls:** Every animation carries signal—a low campfire on a running agent means tool calls stalled; a waking cat means you left a prompt waiting too long.
+
+| Live Triage Board | Full-Pad 9-Key Show |
+| :---: | :---: |
+| ![Live board](docs/board.gif) | ![Giant cat across all 9 keys](docs/giant.gif) |
+
+| Key state | What it means |
 |---|---|
-| Blue light circling the edge, campfire | Working. The fire grows with every tool call and dies down to embers when nothing's happening, so a low fire on a running agent means it's probably stuck. |
-| Amber glow, a cat napping with z's | Waiting on you (permission prompt, question). After 2 minutes the key turns red and the cat wakes up and waves. |
-| Green outline, checkmark, sparkles | Finished. The summary shows under the title. Finished sub-agents fade out over 10 minutes. |
-| Red outline, smoke | Stopped with an error (rate limit, API failure, a failed `agentpad run`). |
-| Grey | Idle. |
-| `+3` on key 9 | More agents than keys. Coloured dots show the hidden ones' states; press to page through them. |
+| **Blue comet + campfire** | Working. Flames grow with tool-call velocity and die to embers if an agent stalls. |
+| **Amber glow + napping cat** | Needs your input (permission or question). Escalates to **red + waving cat** after 2 min. |
+| **Green outline + sparkles** | Finished. Shows the result summary; finished sub-agents fade out over 10 min. |
+| **Red outline + smoke** | Stopped with an error (rate limit, API failure, non-zero `agentpad run`). |
+| **`+N` on key 9** | Overflow when > 9 agents are active. Press to page; waiting agents auto-swap onto page 1. |
+| **App icon + accent pill** | **Idle Launchpad** when nothing is running (or after pressing *Clear finished*). |
 
-Agents keep their key, so the pad doesn't reshuffle under your finger. With more than 9 agents,
-one that needs you swaps in for the least important visible agent.
+When all 3+ agents are busy and nobody needs you, the nine keys occasionally fuse into **one giant 3×3 screen** with a chibi cat tracking a ball of yarn, or run a cat parade / shooting star. When the last busy agent finishes, confetti falls across the pad.
 
-**Shows across all nine keys.** When every agent has been busy for a while, all nine keys fuse into
-one giant screen where a huge chibi cat pops up, tracks a bouncing ball of yarn, kneads with pink
-toe-beans and purrs—or a cat and kitten parade across the rows, or a shooting star sweeps over the
-pad. When the last busy agent finishes, confetti falls. Shows never play while something needs you.
+## Hardware & Requirements
 
-![Giant cat across all 9 keys](docs/giant.gif)
+- **[Logitech MX Creative Keypad](https://link.amazon/B08f9yW2Y)** *(Amazon affiliate link — supports this open-source project at no extra cost to you)*, MX Creative Console, or Loupedeck Live / CT
+- [Logi Options+](https://www.logitech.com/software/logi-options-plus.html) **6.4+** (macOS or Windows)
+- **macOS:** `jq` (`brew install jq`) · **Windows:** PowerShell 5.1+ or 7+ (built in, no `jq` needed)
 
-![Cat parade](docs/parade.gif)
+## Quickstart
 
-## Setup (Mac)
+### 1. Install (Prebuilt Release — no .NET SDK needed)
 
-You need: an MX Creative Keypad, [Logi Options+](https://www.logitech.com/software/logi-options-plus.html)
-6.4 or newer, and `jq` (`brew install jq`).
-
-### Option A: Prebuilt release (no .NET SDK needed)
-
-Download `agentpad-macos.tar.gz` from [GitHub Releases](https://github.com/rickcrawford/agentpad/releases/latest), extract it, and run:
-
+**macOS:**
 ```bash
 curl -fsSL https://github.com/rickcrawford/agentpad/releases/latest/download/agentpad-macos.tar.gz | tar -xz
 cd agentpad-*
-bash scripts/install.sh            # installs hooks + opens AgentPad.lplug4 in Logi Options+
+bash scripts/install.sh          # wires agent hooks + opens AgentPad.lplug4 in Logi Options+
 ```
 
-### Option B: Build from source
-
-Requires the [.NET 10 SDK](https://dotnet.microsoft.com/download):
-
-```bash
-# 1. Hooks: wires up every agent CLI it finds (backs up each config file first)
-bash scripts/install.sh --hooks-only   # --dry-run to preview, --uninstall to remove
-
-# 2. Plugin: builds, links into the Logi Plugin Service and reloads it
-dotnet build -c Release src/AgentPadPlugin
+**Windows (PowerShell):**
+Download `agentpad-windows.zip` from [GitHub Releases](https://github.com/rickcrawford/agentpad/releases/latest), extract it, and run:
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
 ```
 
-3. **Put the keys on the keypad.** In Options+, select the keypad and pick the profile you want.
-   *All applications* puts it everywhere; a Terminal or iTerm2 profile shows it only there. Under
-   **AgentPad** in the action list, drag **Agent 1 … Agent 9** onto the nine keys in order.
-4. **Try it without agents:** `bash scripts/demo.sh` puts a pretend team on the pad for 90 seconds.
-5. Restart any agent sessions that were already running, so they pick up the hooks.
+### 2. Map the 9 Keys in Logi Options+
 
-The first time you press a key, macOS asks whether *Logi Plugin Service* may control Terminal
-(or iTerm2). Allow it: that's how the key jumps to the right tab.
+1. Open **Logi Options+**, select your keypad, and choose a profile (*All applications* keeps it visible everywhere).
+2. In the right-hand action list under **AgentPad → Agent keys**, drag **Agent 1 … Agent 9** onto the nine keys in order.
+3. Optional second page (*Agent tools*, *Agent fun*, *Agent launchers*): **Next waiting agent**, **Clear finished**, **Big cat (all 9 keys)**, **Cat parade**, or dedicated **Launch …** buttons.
+4. Restart any already-running agent sessions so they pick up the hooks, or preview immediately with `bash scripts/demo.sh`.
 
-### Extra actions
+## Any Agent or Script: `agentpad` CLI
 
-These are in the same action list, under *Agent tools* and *Agent fun*. Put them on a second keypad
-page, or on the two buttons below the screen if your Options+ version lets you remap those.
-
-- **Next waiting agent**: jumps to the agent that has waited longest. Press again for the next one.
-  The key shows how many agents are waiting.
-- **Clear finished**: clears done and idle agents off the pad. They come back on their next event.
-- **Big cat (all 9 keys) / Cat parade / Shooting star / Confetti**: play a show now.
-
-## Other agents: the `agentpad` CLI
-
-Anything can put itself on the pad: Cursor, Aider, your own agent, CI jobs, long scripts.
+Add `~/.agentboard/bin` to your `PATH` to put Cursor, Aider, CI, or custom scripts onto the pad:
 
 ```bash
 agentpad working "refactoring auth" --tool cursor
-agentpad wait "OK to drop the users_old table?"
-agentpad done "auth refactored, tests green"
-agentpad run --name nightly --tool ci -- make test     # wraps a command and reports it
+agentpad wait "Drop users_old table?"
+agentpad done "auth refactored, 42 tests green"
+agentpad run --name nightly --tool ci -- make test
 ```
 
-[docs/AGENT_INSTRUCTIONS.md](docs/AGENT_INSTRUCTIONS.md) has a block you can paste into an
-`AGENTS.md`, `CLAUDE.md` or Cursor rules file, so an agent reports its own status. It also covers
-sub-agents, environment variables and the file format.
+See [docs/AGENT_INSTRUCTIONS.md](docs/AGENT_INSTRUCTIONS.md) for a ready-to-paste `AGENTS.md` / `.cursor/rules` snippet and the `~/.agentboard/slots/<id>.json` wire format.
 
-## What each tool reports
-
-| | Working | Needs you | Done | Error | Sub-agents |
-|---|---|---|---|---|---|
-| Claude Code | ✓ | ✓ permission prompts, questions | ✓ with last message | ✓ API failures | ✓ each gets its own key |
-| Codex CLI | ✓ | only if your version has a permission hook (it shows in `/hooks`) | ✓ with last message | | |
-| Antigravity CLI | ✓ | ✗ agy has no approval event | ✓ | ✓ | |
-| Gemini CLI | ✓ | ✓ tool permission notifications | ✓ | | |
-| `agentpad` CLI | ✓ | ✓ | ✓ | ✓ | ✓ `--parent` |
-
-Jumping to a terminal tab works in **Terminal.app** and **iTerm2**, which tell AppleScript which tab
-owns which terminal. Ghostty, Warp and VS Code's terminal don't, so in those the key shows status
-but can't focus the tab.
-
-## Settings
+## Configuration
 
 Optional `~/.agentboard/config.json`:
 
 ```json
-{ "fps": 10, "animations": true, "shows": true, "banners": false }
+{
+  "fps": 10,
+  "animations": true,
+  "shows": true,
+  "banners": false,
+  "launchpad": true,
+  "launchpadCwd": "~/projects",
+  "launchers": ["claude", "agy", "codex", "copilot", "gemini", "cursor", "vscode", "iterm", "terminal"]
+}
 ```
 
-- `fps`: animation frame rate (2–30). Lower it if the keypad stutters.
-- `animations: false`: keeps the colours but freezes the motion.
-- `shows: false`: turns off the cross-key shows.
-- `banners: true`: also posts a macOS notification when something needs you.
+Built-in launcher IDs: `claude`, `agy`, `codex`, `copilot`, `gemini`, `aider`, `cursor`, `vscode`, `zed`, `windsurf`, `iterm`, `wt`, `ghostty`, `warp`, `terminal`, `pwsh` (or any CLI command in `PATH`).
 
-## How it works
+## Build from Source
 
-```
-agent hooks / agentpad CLI ──► hooks/agent-status ──► ~/.agentboard/slots/<agent>.json
-                                                              │  (watched)
-MX Creative Keypad ◄── Logi Plugin Service ◄── AgentPad plugin: board + renderer
-```
-
-- `hooks/agent-status` turns each tool's hook payload into one small JSON file per agent or
-  sub-agent. It writes atomically, makes the file owner-only, prints nothing and always exits 0,
-  so it can never break an agent.
-- `src/AgentPad.Core` reads those files and applies lifecycle rules: it drops crashed sessions
-  (dead pid), marks interrupted sub-agents done, ages out old results, keeps keys stable and
-  handles overflow. Then it draws each key with a small dependency-free rasterizer: anti-aliased
-  shapes to PNG, with text drawn by the SDK on top.
-- `src/AgentPadPlugin` is the thin Logi Actions SDK layer: nine slot actions, the utility actions,
-  and the animation clock.
-
-## Development
+Requires the [.NET 10 SDK](https://dotnet.microsoft.com/download):
 
 ```bash
-dotnet run --project tests/AgentPad.Tests                  # core tests (no Logitech SDK needed)
-bash tests/hooks-test.sh                                   # hook script + CLI tests
-dotnet build src/AgentPadPlugin -p:StubPluginApi=true      # compile check without Logi Options+
-
-# Render the animations to GIFs without a keypad:
-dotnet run --project tests/AgentPad.Tests -- preview /tmp/frames
-python3 tools/preview.py /tmp/frames docs/
+dotnet run --project tests/AgentPad.Tests     # 26 core, renderer & adversarial unit tests
+bash tests/hooks-test.sh                      # 40 hook & CLI integration tests
+dotnet build -c Release src/AgentPadPlugin    # builds & hot-reloads into Logi Plugin Service
+bash scripts/pack.sh                          # packages dist/AgentPad.lplug4 + OS release bundles
 ```
 
-To package a `.lplug4` and release tarball locally (or in GitHub Actions via `.github/workflows/build.yml` on `v*` tags):
+AI / LLM discovery files: [AGENTS.md](AGENTS.md) · [llms.txt](llms.txt).
 
-```bash
-dotnet tool install --global LogiPluginTool   # optional locally; used in CI for checksum verification
-bash scripts/pack.sh                          # writes dist/AgentPad.lplug4 + dist/agentpad-macos.tar.gz
-```
+## Credits & License
 
-The plugin log is in `~/Library/Application Support/Logi/LogiPluginService/Logs/plugin_logs/AgentPad.log`.
-
-## Credits
-
-The plugin structure follows Logitech's [Actions SDK samples](https://github.com/Logitech/actions-sdk).
-
-## License
-
-MIT — see [LICENSE](LICENSE).
+Plugin packaging follows Logitech's [Actions SDK](https://github.com/Logitech/actions-sdk).
+Released under the **MIT License** — see [LICENSE](LICENSE).
