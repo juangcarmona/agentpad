@@ -221,8 +221,8 @@ namespace Loupedeck.AgentPadPlugin
                 "setup_hooks" => PluginProvisioner.LastSetupTargetCount >= 0
                     ? FaceDrawer.Label(imageSize, "READY", PluginProvisioner.LastSetupTargetCount > 0 ? $"{PluginProvisioner.LastSetupTargetCount} wired" : "bin ready", Theme.Done, true)
                     : FaceDrawer.Label(imageSize, "SETUP", "hooks + mcp", Rgba.Hex("#38BDF8"), false),
-                "show_giant" => FaceDrawer.Label(imageSize, "BIG", "cat", Theme.NeedsYou, false),
-                "show_parade" => FaceDrawer.Label(imageSize, "cat", "parade", Theme.NeedsYou, false),
+                "show_giant" => FaceDrawer.Label(imageSize, "GEORGE", "9 keys", Theme.NeedsYou, false),
+                "show_parade" => FaceDrawer.Label(imageSize, "George", "& Willow", Theme.NeedsYou, false),
                 "show_confetti" => FaceDrawer.Label(imageSize, "party", "show", Theme.Done, false),
                 "exit" => FaceDrawer.Label(imageSize, "EXIT", "hold any key", Theme.Title, false),
                 _ => FaceDrawer.Draw(KeyFace.Render(Tile.Empty, w, h, 0), w, h),

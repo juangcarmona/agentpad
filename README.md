@@ -12,12 +12,12 @@ Hooks wire up Claude Code, Codex CLI, Antigravity CLI (`agy`), and Gemini CLI au
 
 | Live board | Question deck | Full-pad show |
 | :---: | :---: | :---: |
-| ![Live board](docs/board.gif) | ![Question deck](docs/question.png) | ![Giant cat across all 9 keys](docs/giant.gif) |
+| ![Live board](docs/board.gif) | ![Question deck](docs/question.png) | ![George across all 9 keys](docs/giant.gif) |
 
 | Key | Meaning |
 |---|---|
 | Blue light circling the edge, campfire | Working. Every tool call feeds the fire, and it dies back to embers when calls stop, so a tiny flame on a running agent usually means it stalled. Optional 0 to 100% progress bar underneath. |
-| Amber glow, napping cat with z's | Waiting on you (permission prompt or question). After 2 minutes the key turns red and the cat wakes up and waves. |
+| Amber glow, George napping with z's | Waiting on you (permission prompt or question). George is my Scottish Straight; after 2 minutes the key turns red and he wakes up and waves. |
 | Question card + `A` through `G` keys | Multiple-choice prompt from MCP or `agentpad ask`. A green `REC` badge marks the recommended answer; key 9 lets you type in the terminal instead. |
 | Green outline, checkmark, sparkles | Done, with the agent's last line underneath. Finished sub-agents fade out over 10 minutes. |
 | Red outline, smoke | Stopped with an error (rate limit, API error, or a failed `agentpad run`). |
@@ -26,7 +26,7 @@ Hooks wire up Claude Code, Codex CLI, Antigravity CLI (`agy`), and Gemini CLI au
 
 Agents keep their key once assigned, so the board doesn't reshuffle under your finger. If you pass 9 agents and a hidden one needs your input, it swaps in for the least urgent visible key.
 
-When three or more agents are all busy and none are waiting on you, the nine keys occasionally dim into one 3x3 screen where a giant cat tracks a bouncing ball of yarn across the bezels, or a cat and kitten chase yarn row by row. When the last busy agent finishes, confetti falls. Shows pause automatically the moment something needs you.
+George likes it when the laptop gets warm running agents, so when three or more sessions are busy at once and none are waiting on you, the nine keys occasionally dim into one 3x3 screen where he pops up across the bezels to track a bouncing ball of yarn, or chases yarn row by row with his friend Willow (a Scottish Fold). When the last busy agent finishes, confetti falls. Shows pause automatically the moment something needs you.
 
 **Terminal switching caveats.** On macOS, pressing a key selects the exact tab in Terminal.app or iTerm2, since both expose tab TTYs to AppleScript. Ghostty, Warp, and VS Code's integrated terminal don't expose tab TTYs, so on macOS those show live status without switching tabs. On Windows, pressing a key brings the owning Windows Terminal, PowerShell, or editor window to the front, though Windows Terminal doesn't expose an API to switch its internal tabs from outside.
 
@@ -84,10 +84,10 @@ First, make sure you clicked **Install** on the `AgentPad` plugin prompt in Logi
 
 Once the plugin is installed, you don't have to drag nine actions onto nine keys one by one. Pick whichever fits how you use your pad:
 
-1. **One button on your current profile.** In [Logi Options+](https://www.logitech.com/software/logi-options-plus.html), drag **AgentPad Workspace (all 9 keys)** from **AgentPad > Agent keys** onto any single key. Closed, that button shows a live summary badge (running count, campfire, napping cat, or `ASK`). Tap it to open all nine AgentPad keys on page 1 and controls on page 2 (`>`); hold any key for half a second to exit back to your main layout.
+1. **One button on your current profile.** In [Logi Options+](https://www.logitech.com/software/logi-options-plus.html), drag **AgentPad Workspace (all 9 keys)** from **AgentPad > Agent keys** onto any single key. Closed, that button shows a live summary badge (running count, campfire, George napping, or `ASK`). Tap it to open all nine AgentPad keys on page 1 and controls on page 2 (`>`); hold any key for half a second to exit back to your main layout.
 2. **Import a full profile.** In the top profile bar of Logi Options+, click **`+` > Import Profile** and open **`Downloads/AgentPad/AgentPad-Keypad.lp5`** in Finder (`~/Downloads/AgentPad/AgentPad-Keypad.lp5` on macOS) or File Explorer (`%USERPROFILE%\Downloads\AgentPad\AgentPad-Keypad.lp5` on Windows), plus `AgentPad-Dialpad.lp5` if you have the Dialpad. That populates all nine agent keys on page 1 and utility/show controls on page 2 in one import. **Agent 1** through **Agent 9** are also under **AgentPad > Agent keys** if you prefer placing individual keys yourself.
 
-**Installing from the Logi Marketplace (no terminal installer needed).** `AgentPad.lplug4` also works standalone when installed from the Logi Marketplace: it unpacks `~/.agentboard/bin` automatically, and pressing **Setup agent hooks & MCP** (under **AgentPad > Agent tools** or on page 2 of the workspace/profile) wires Claude, Codex, Antigravity, and Gemini hooks + MCP and writes the `.lp5` profiles into `Downloads/AgentPad` in one tap. Details for Marketplace packaging live in [docs/MARKETPLACE.md](docs/MARKETPLACE.md).
+**Installing from the Logi Marketplace.** If you install AgentPad directly from the Logi Marketplace instead of running the terminal script, press **Setup agent hooks & MCP** (under **AgentPad > Agent tools** or on page 2 of the workspace/profile) to wire Claude, Codex, Antigravity, and Gemini hooks + MCP in one tap.
 
 Restart any agent sessions that were already running so they pick up the hooks, or run `bash ~/.agentboard/release/current/scripts/demo.sh` (or `bash scripts/demo.sh` from a clone) to put a pretend team on the pad for 90 seconds. The first time you press a key on macOS, allow *Logi Plugin Service* to control Terminal or iTerm2 so tab switching works.
 

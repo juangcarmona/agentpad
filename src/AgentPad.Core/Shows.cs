@@ -134,7 +134,7 @@ namespace AgentPad.Core
             }
         }
 
-        // Cat and a tag-along kitten chase a rolling ball of yarn: left→right on top, right→left in middle, left→right on bottom.
+        // George (Scottish Straight) and his friend Willow (Scottish Fold) chase a rolling ball of yarn across all three rows.
         private static void CatParade(Canvas c, Double s, Double ox, Double oy, Double t, Double now)
         {
             const Double RowTime = 2.2;
@@ -146,16 +146,16 @@ namespace AgentPad.Core
 
             var p = (t - (row * RowTime)) / RowTime;
             var dir = row % 2 == 0 ? 1.0 : -1.0;
-            var span = GridSize + 200;
-            var catX = dir > 0 ? -85 + (p * span) : GridSize + 85 - (p * span);
+            var span = GridSize + 210;
+            var georgeX = dir > 0 ? -85 + (p * span) : GridSize + 85 - (p * span);
             var y = (row * Pitch) + 86;
-            var ballX = catX + (dir * 38);
-            var kittenX = catX - (dir * 42);
+            var ballX = georgeX + (dir * 38);
+            var willowX = georgeX - (dir * 45);
             var hop = Math.Abs(Math.Sin(t * 7.5)) * 6.5;
 
             Whimsy.YarnBall(c, (ballX - ox) * s, (y + 4 - hop - oy) * s, s, dir * t * 9, dir, (y + 9 - oy) * s);
-            Whimsy.RunningCat(c, (kittenX - ox) * s, (y + 3.2 - oy) * s, s * 0.68, dir, (now * 1.25) + 0.7, Whimsy.LatteKittenCoat);
-            Whimsy.RunningCat(c, (catX - ox) * s, (y - oy) * s, s, dir, now, Whimsy.GingerCoat);
+            Whimsy.RunningCat(c, (willowX - ox) * s, (y + 1.8 - oy) * s, s * 0.84, dir, (now * 1.18) + 0.7, Whimsy.WillowCoat);
+            Whimsy.RunningCat(c, (georgeX - ox) * s, (y - oy) * s, s, dir, now, Whimsy.GeorgeCoat);
         }
 
         // A shooting star sweeps from top-left to bottom-right, leaving sparkles.

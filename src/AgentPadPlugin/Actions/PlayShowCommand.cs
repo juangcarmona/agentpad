@@ -11,8 +11,8 @@ namespace Loupedeck.AgentPadPlugin
             : base()
         {
             this.SetWidget(true);
-            this.AddParameter("giant", "Big cat (all 9 keys)", "Agent fun");
-            this.AddParameter("parade", "Cat parade", "Agent fun");
+            this.AddParameter("giant", "George (all 9 keys)", "Agent fun");
+            this.AddParameter("parade", "George & Willow parade", "Agent fun");
             this.AddParameter("star", "Shooting star", "Agent fun");
             this.AddParameter("confetti", "Confetti", "Agent fun");
         }
@@ -34,10 +34,10 @@ namespace Loupedeck.AgentPadPlugin
         protected override BitmapImage GetCommandImage(String actionParameter, PluginImageSize imageSize) =>
             Tail(actionParameter) switch
             {
-                "giant" => FaceDrawer.Label(imageSize, "BIG", "cat", Theme.NeedsYou, false),
+                "giant" => FaceDrawer.Label(imageSize, "GEORGE", "9 keys", Theme.NeedsYou, false),
                 "star" => FaceDrawer.Label(imageSize, "star", "show", Theme.Running, false),
                 "confetti" => FaceDrawer.Label(imageSize, "party", "show", Theme.Done, false),
-                _ => FaceDrawer.Label(imageSize, "cat", "show", Theme.NeedsYou, false),
+                _ => FaceDrawer.Label(imageSize, "George", "& Willow", Theme.NeedsYou, false),
             };
 
         private static String Tail(String p)

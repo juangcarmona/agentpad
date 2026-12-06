@@ -34,7 +34,7 @@ agentpad done "migration complete, tests green" --tool cursor
 
 - `src/AgentPad.Core/`: Pure .NET 10 library with zero external or native dependencies.
   - `Canvas.cs`: Signed-distance-field (SDF) anti-aliased rasterizer + minimal CRC32/ZLib PNG encoder.
-  - `KeyFace.cs` & `Whimsy.cs`: Stateless key renderer (`KeyFace.Render`), progress bars, interactive Question Deck cards (`QuestionHeader`, `QuestionOption` with `REC`, `QuestionTerminal`), Dialpad selection halo, campfire, chibi cat, and 9-key Giant Cat show.
+  - `KeyFace.cs` & `Whimsy.cs`: Stateless key renderer (`KeyFace.Render`), progress bars, interactive Question Deck cards (`QuestionHeader`, `QuestionOption` with `REC`, `QuestionTerminal`), Dialpad selection halo, campfire, George the Scottish Straight, Willow the Scottish Fold, and 9-key shows.
   - `Interactive.cs`: `QuestionPrompt`, `PromptStore` (`~/.agentboard/questions` to `~/.agentboard/answers`), and `SteeringStore` (`~/.agentboard/mode.json`).
   - `Launchpad.cs`: Idle-state 9-key Launchpad catalog, custom vector icons, and macOS/Windows app & terminal launching.
   - `Board.cs`, `SlotStore.cs` & `AgentHub.cs`: Sticky 9-key assignment, prompt deck override, Dialpad scrub/confirm, dirty-signature diffing (zero idle USB redraws), and animation clock.

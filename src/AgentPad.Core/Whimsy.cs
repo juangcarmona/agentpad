@@ -6,7 +6,7 @@ namespace AgentPad.Core
 
     /// <summary>
     /// The playful bits. Each one still carries information: the fire's size tracks tool-call
-    /// activity, the cat wakes up when a wait gets long, sparkles mark a fresh finish.
+    /// activity, George wakes up when a wait gets long, sparkles mark a fresh finish.
     /// All coordinates are in "key units" (a 116-unit key) and scaled by <c>s</c>.
     /// </summary>
     public static class Whimsy
@@ -103,21 +103,45 @@ namespace AgentPad.Core
             return ((u * u * a.x) + (2 * u * t * b.x) + (t * t * d.x), (u * u * a.y) + (2 * u * t * b.y) + (t * t * d.y));
         }
 
-        // ── The cat: a chibi ginger tabby (chubby cheeks, cream mittens/muzzle/tail tip, rosy blush) ──
+        // ── George (Scottish Straight: plush cream-buff coat, round cheeks, olive-gold eyes, white whiskers)
+        //    & his friend Willow (Scottish Fold: folded cap ears, plush blue-silver coat, amber eyes) ──
 
-        public static readonly Rgba Fur = Rgba.Hex("#F4A259");
-        public static readonly Rgba Belly = Rgba.Hex("#FAC285");
-        public static readonly Rgba Tabby = Rgba.Hex("#D4782A");
-        public static readonly Rgba Cream = Rgba.Hex("#FFF3E2");
-        public static readonly Rgba Ink = Rgba.Hex("#362215");
-        public static readonly Rgba InnerEar = Rgba.Hex("#FF9EB5");
-        public static readonly Rgba Nose = Rgba.Hex("#F26482");
-        public static readonly Rgba Blush = Rgba.Hex("#FF829D");
+        public static readonly Rgba Fur = Rgba.Hex("#E5BA88");
+        public static readonly Rgba Belly = Rgba.Hex("#F1D4AF");
+        public static readonly Rgba Tabby = Rgba.Hex("#CB9A67");
+        public static readonly Rgba PawFur = Rgba.Hex("#EECA9E");
+        public static readonly Rgba Cream = Rgba.Hex("#FAF0E4");
+        public static readonly Rgba Whisker = Rgba.Hex("#FFFDF9");
+        public static readonly Rgba Iris = Rgba.Hex("#ABA95E");
+        public static readonly Rgba IrisGlow = Rgba.Hex("#C5C278");
+        public static readonly Rgba Pupil = Rgba.Hex("#181512");
+        public static readonly Rgba Ink = Rgba.Hex("#332216");
+        public static readonly Rgba InnerEar = Rgba.Hex("#E3A196");
+        public static readonly Rgba Nose = Rgba.Hex("#D97E73");
+        public static readonly Rgba Blush = Rgba.Hex("#EA928B");
 
-        public readonly record struct CatCoat(Rgba Fur, Rgba Belly, Rgba Stripe, Rgba Cream);
+        public readonly record struct CatCoat(
+            Rgba Fur,
+            Rgba Belly,
+            Rgba Stripe,
+            Rgba Cream,
+            Rgba Paw,
+            Rgba Iris,
+            Boolean FoldedEars = false);
 
-        public static readonly CatCoat GingerCoat = new(Fur, Belly, Tabby, Cream);
-        public static readonly CatCoat LatteKittenCoat = new(Rgba.Hex("#FCE8CE"), Rgba.Hex("#FFF7EB"), Rgba.Hex("#CF9B68"), Rgba.Hex("#FFFFFF"));
+        public static readonly CatCoat GeorgeCoat = new(Fur, Belly, Tabby, Cream, PawFur, Iris, FoldedEars: false);
+        public static readonly CatCoat WillowCoat = new(
+            Rgba.Hex("#B6BECC"),
+            Rgba.Hex("#DCE1EB"),
+            Rgba.Hex("#8E97A8"),
+            Rgba.Hex("#F5F7FB"),
+            Rgba.Hex("#CBD2DF"),
+            Rgba.Hex("#D89643"),
+            FoldedEars: true);
+
+        // Kept as aliases so external callers / tests remain source-compatible.
+        public static readonly CatCoat GingerCoat = GeorgeCoat;
+        public static readonly CatCoat LatteKittenCoat = WillowCoat;
 
         private const Double O = 1.4; // outline thickness, key units
 
@@ -141,9 +165,9 @@ namespace AgentPad.Core
         }
 
         /// <summary>
-        /// A curled-up chibi cat napping. Asleep: happy curved eyes, occasional ear twitch, breathing
-        /// tummy, glossy nose bubble and drifting z's. <paramref name="awake"/>: big sparkling eyes
-        /// that blink, waving paw, perked ears, and a bouncing "!".
+        /// George the Scottish Straight curled up napping on a warm laptop. Asleep: happy curved eyes,
+        /// occasional ear twitch, breathing tummy, glossy nose bubble and drifting z's. <paramref name="awake"/>:
+        /// big round olive-gold eyes that blink, waving paw, perked Scottish Straight ears, and a bouncing "!".
         /// </summary>
         public static void SleepingCat(Canvas c, Double ox, Double oy, Double s, Double now, Boolean awake, Rgba alertColor)
         {
@@ -154,102 +178,105 @@ namespace AgentPad.Core
             var breathe = awake ? 1.0 : 1.0 + (0.065 * Math.Sin(now * 2.2));
             var twitch = awake ? 0.0 : Math.Pow(Math.Max(0, Math.Sin(now * 1.6)), 24) * 1.8;
             var flick = awake ? 2.2 * Math.Sin(now * 8.0) : 0.5 * Math.Sin(now * 1.1);
-            var lift = awake ? 2.2 : 0.0;
+            var lift = awake ? 1.9 : 0.0;
             Double hx = -8.5, hy = awake ? -3.0 : -1.2;
 
-            var tailEnd = (x: X(-2.4), y: Y(10.4 + (flick * 0.28)));
+            // Thick plush Scottish Straight tail wrapped snugly around his hip (solid warm buff-cream).
+            var tailEnd = (x: X(-2.4), y: Y(10.5 + (flick * 0.25)));
             var tail = new List<(Double, Double)>
             {
-                (X(14.2), Y(0.5)), (X(18.5), Y(4.8)), (X(14.2), Y(9.6)), (X(4.8), Y(10.9)), tailEnd,
+                (X(14.4), Y(0.5)), (X(18.8), Y(4.9)), (X(14.4), Y(9.8)), (X(4.8), Y(11.0)), tailEnd,
             };
-            var tailTip = new List<(Double, Double)> { (X(1.2), Y(10.8 + (flick * 0.14))), tailEnd };
+            var tailPlushTip = new List<(Double, Double)> { (X(1.4), Y(10.9 + (flick * 0.14))), tailEnd };
 
-            var earLTip = (x: hx - 6.5, y: hy - 12.2 - lift);
-            var earRTip = (x: hx + 6.5 + (twitch * 0.35), y: hy - 12.2 - lift - twitch);
-            var earL = new List<(Double x, Double y)> { (X(hx - 8.0), Y(hy - 2.6)), (X(earLTip.x), Y(earLTip.y)), (X(hx - 1.8), Y(hy - 7.6)) };
-            var earR = new List<(Double x, Double y)> { (X(hx + 1.8), Y(hy - 7.6)), (X(earRTip.x), Y(earRTip.y)), (X(hx + 8.0), Y(hy - 2.6)) };
-            var innerL = new List<(Double, Double)> { (X(hx - 6.8), Y(hy - 3.4)), (X(earLTip.x + 0.4), Y(earLTip.y + 1.9)), (X(hx - 2.7), Y(hy - 6.9)) };
-            var innerR = new List<(Double, Double)> { (X(hx + 2.7), Y(hy - 6.9)), (X(earRTip.x - 0.4), Y(earRTip.y + 1.9)), (X(hx + 6.8), Y(hy - 3.4)) };
-            var earRound = 1.05 * s;
+            // Neat, slightly shorter & wider-set rounded Scottish Straight ears.
+            var earLTip = (x: hx - 7.3, y: hy - 10.7 - lift);
+            var earRTip = (x: hx + 7.3 + (twitch * 0.35), y: hy - 10.7 - lift - twitch);
+            var earL = new List<(Double x, Double y)> { (X(hx - 8.6), Y(hy - 2.3)), (X(earLTip.x), Y(earLTip.y)), (X(hx - 2.2), Y(hy - 7.3)) };
+            var earR = new List<(Double x, Double y)> { (X(hx + 2.2), Y(hy - 7.3)), (X(earRTip.x), Y(earRTip.y)), (X(hx + 8.6), Y(hy - 2.3)) };
+            var innerL = new List<(Double, Double)> { (X(hx - 7.3), Y(hy - 3.2)), (X(earLTip.x + 0.5), Y(earLTip.y + 1.9)), (X(hx - 3.1), Y(hy - 6.6)) };
+            var innerR = new List<(Double, Double)> { (X(hx + 3.1), Y(hy - 6.6)), (X(earRTip.x - 0.5), Y(earRTip.y + 1.9)), (X(hx + 7.3), Y(hy - 3.2)) };
+            var earRound = 1.35 * s;
 
-            Double bx = X(4.2), by = Y(1.4 - ((breathe - 1) * 7)), brx = 15.2 * s, bry = 9.1 * breathe * s;
-            var waveX = hx + 10.6;
+            Double bx = X(4.4), by = Y(1.4 - ((breathe - 1) * 7)), brx = 15.6 * s, bry = 9.4 * breathe * s;
+            var waveX = hx + 10.8;
             var waveY = hy + 1.2 + (1.5 * Math.Sin(now * 9.0));
 
             // 1. Unified ink silhouette pass.
-            c.Polyline(tail, (4.0 * s) + (2 * o), Ink);
-            c.FillCircle(tailEnd.x, tailEnd.y, (2.2 * s) + o, Ink);
+            c.Polyline(tail, (4.6 * s) + (2 * o), Ink);
+            c.FillCircle(tailEnd.x, tailEnd.y, (2.5 * s) + o, Ink);
             c.FillEllipse(bx, by, brx + o, bry + o, Ink);
             FillRoundedTri(c, earL, earRound + o, Ink);
             FillRoundedTri(c, earR, earRound + o, Ink);
-            c.FillEllipse(X(hx), Y(hy), (10.3 * s) + o, (9.2 * s) + o, Ink);
-            c.FillEllipse(X(hx), Y(hy + 2.1), (11.1 * s) + o, (6.8 * s) + o, Ink); // chubby cheeks
-            c.FillEllipse(X(-10.2), Y(8.5), (3.1 * s) + o, (2.1 * s) + o, Ink);
+            c.FillEllipse(X(hx), Y(hy), (10.6 * s) + o, (9.3 * s) + o, Ink);
+            c.FillEllipse(X(hx), Y(hy + 2.2), (11.9 * s) + o, (7.1 * s) + o, Ink); // wide plush Scottish Straight cheeks
+            c.FillEllipse(X(-10.2), Y(8.6), (3.2 * s) + o, (2.1 * s) + o, Ink);
             if (awake)
             {
-                c.Line(X(hx + 6.8), Y(hy + 6.2), X(waveX), Y(waveY), (3.8 * s) + (2 * o), Ink);
-                c.FillCircle(X(waveX), Y(waveY), (2.4 * s) + o, Ink);
+                c.Line(X(hx + 6.9), Y(hy + 6.2), X(waveX), Y(waveY), (3.9 * s) + (2 * o), Ink);
+                c.FillCircle(X(waveX), Y(waveY), (2.5 * s) + o, Ink);
             }
             else
             {
-                c.FillEllipse(X(-4.6), Y(9.1), (3.2 * s) + o, (2.1 * s) + o, Ink);
+                c.FillEllipse(X(-4.6), Y(9.2), (3.2 * s) + o, (2.1 * s) + o, Ink);
             }
 
-            // 2. Warm ginger & cream fills.
-            c.Polyline(tail, 4.0 * s, Fur);
-            c.Polyline(tailTip, 4.0 * s, Cream);
-            c.FillCircle(tailEnd.x, tailEnd.y, 2.2 * s, Cream);
+            // 2. Plush champagne-buff & oat-cream fills.
+            c.Polyline(tail, 4.6 * s, Fur);
+            c.Polyline(tailPlushTip, 4.4 * s, PawFur);
+            c.FillCircle(tailEnd.x, tailEnd.y, 2.4 * s, PawFur);
             c.FillEllipse(bx, by, brx, bry, Fur);
-            c.FillEllipse(bx + (1.8 * s), by + (3.2 * s), brx * 0.62, bry * 0.48, Belly);
+            c.FillEllipse(bx + (1.6 * s), by + (3.1 * s), brx * 0.60, bry * 0.46, Belly);
 
-            // Cozy tabby back stripes.
-            c.Line(X(3.8), Y(-6.9 - ((breathe - 1) * 9)), X(2.8), Y(-2.2), 1.9 * s, Tabby);
-            c.Line(X(8.8), Y(-6.2 - ((breathe - 1) * 9)), X(7.7), Y(-1.8), 1.9 * s, Tabby);
+            // Subtle warm honey coat shading along George's plush back.
+            c.Line(X(4.0), Y(-6.6 - ((breathe - 1) * 9)), X(3.1), Y(-2.6), 1.6 * s, Tabby.WithAlpha(0.65));
+            c.Line(X(8.9), Y(-5.9 - ((breathe - 1) * 9)), X(7.9), Y(-2.2), 1.6 * s, Tabby.WithAlpha(0.65));
 
             FillRoundedTri(c, earL, earRound, Fur);
             FillRoundedTri(c, earR, earRound, Fur);
             c.FillPolygon(innerL, InnerEar);
             c.FillPolygon(innerR, InnerEar);
 
-            c.FillEllipse(X(hx), Y(hy), 10.3 * s, 9.2 * s, Fur);
-            c.FillEllipse(X(hx), Y(hy + 2.1), 11.1 * s, 6.8 * s, Fur);
+            c.FillEllipse(X(hx), Y(hy), 10.6 * s, 9.3 * s, Fur);
+            c.FillEllipse(X(hx), Y(hy + 2.2), 11.9 * s, 7.1 * s, Fur);
 
-            // Forehead tabby trio.
-            c.Line(X(hx), Y(hy - 8.1), X(hx), Y(hy - 5.2), 1.3 * s, Tabby);
-            c.Line(X(hx - 2.6), Y(hy - 7.6), X(hx - 2.0), Y(hy - 5.4), 1.1 * s, Tabby);
-            c.Line(X(hx + 2.6), Y(hy - 7.6), X(hx + 2.0), Y(hy - 5.4), 1.1 * s, Tabby);
+            // Soft Scottish Straight forehead "M" shading.
+            c.Line(X(hx), Y(hy - 7.8), X(hx), Y(hy - 5.1), 1.15 * s, Tabby.WithAlpha(0.8));
+            c.Line(X(hx - 2.6), Y(hy - 7.3), X(hx - 2.0), Y(hy - 5.3), 1.0 * s, Tabby.WithAlpha(0.8));
+            c.Line(X(hx + 2.6), Y(hy - 7.3), X(hx + 2.0), Y(hy - 5.3), 1.0 * s, Tabby.WithAlpha(0.8));
 
-            // Paws (with tiny toe-bean detail).
-            c.FillEllipse(X(-10.2), Y(8.5), 3.1 * s, 2.1 * s, Cream);
-            c.Line(X(-10.8), Y(9.2), X(-10.5), Y(10.2), 0.7 * s, Ink.WithAlpha(0.45));
+            // Tucked paws in warm buff-cream.
+            c.FillEllipse(X(-10.2), Y(8.6), 3.2 * s, 2.1 * s, PawFur);
+            c.Line(X(-10.8), Y(9.3), X(-10.5), Y(10.2), 0.7 * s, Ink.WithAlpha(0.4));
             if (awake)
             {
-                // Beckoning raised paw beside the cheek with a pink toe-bean pad.
-                c.Line(X(hx + 6.8), Y(hy + 6.2), X(waveX), Y(waveY), 3.8 * s, Fur);
-                c.FillCircle(X(waveX), Y(waveY), 2.4 * s, Cream);
-                c.FillCircle(X(waveX - 0.2), Y(waveY + 0.2), 0.95 * s, InnerEar);
+                c.Line(X(hx + 6.9), Y(hy + 6.2), X(waveX), Y(waveY), 3.9 * s, Fur);
+                c.FillCircle(X(waveX), Y(waveY), 2.5 * s, PawFur);
+                c.FillCircle(X(waveX - 0.2), Y(waveY + 0.2), 0.95 * s, Nose);
             }
             else
             {
-                c.FillEllipse(X(-4.6), Y(9.1), 3.2 * s, 2.1 * s, Cream);
-                c.Line(X(-5.2), Y(9.8), X(-4.9), Y(10.8), 0.7 * s, Ink.WithAlpha(0.45));
+                c.FillEllipse(X(-4.6), Y(9.2), 3.2 * s, 2.1 * s, PawFur);
+                c.Line(X(-5.2), Y(9.9), X(-4.9), Y(10.8), 0.7 * s, Ink.WithAlpha(0.4));
             }
 
-            // 3. Kawaii face: cream muzzle, rosy cheeks, delicate whiskers, tiny pink nose & ":3" mouth.
-            c.FillEllipse(X(hx), Y(hy + 3.8), 4.5 * s, 3.1 * s, Cream);
-            c.FillEllipse(X(hx - 6.6), Y(hy + 2.7), 2.5 * s, 1.5 * s, Blush.WithAlpha(0.78));
-            c.FillEllipse(X(hx + 6.6), Y(hy + 2.7), 2.5 * s, 1.5 * s, Blush.WithAlpha(0.78));
+            // 3. Plump ivory-cream peanut whisker pads, terracotta-rose nose, and bright white whiskers.
+            c.FillEllipse(X(hx - 2.0), Y(hy + 3.6), 3.1 * s, 2.4 * s, Cream);
+            c.FillEllipse(X(hx + 2.0), Y(hy + 3.6), 3.1 * s, 2.4 * s, Cream);
+            c.FillEllipse(X(hx), Y(hy + 4.5), 2.8 * s, 1.9 * s, Cream);
+            c.FillEllipse(X(hx - 7.2), Y(hy + 2.8), 2.3 * s, 1.4 * s, Blush.WithAlpha(0.55));
+            c.FillEllipse(X(hx + 7.2), Y(hy + 2.8), 2.3 * s, 1.4 * s, Blush.WithAlpha(0.55));
 
-            var whiskerCol = Ink.WithAlpha(0.65);
-            c.Line(X(hx - 8.4), Y(hy + 2.0), X(hx - 11.4), Y(hy + 1.3), 0.75 * s, whiskerCol);
-            c.Line(X(hx - 8.3), Y(hy + 3.4), X(hx - 11.3), Y(hy + 3.8), 0.75 * s, whiskerCol);
-            c.Line(X(hx + 8.4), Y(hy + 2.0), X(hx + 11.4), Y(hy + 1.3), 0.75 * s, whiskerCol);
-            c.Line(X(hx + 8.3), Y(hy + 3.4), X(hx + 11.3), Y(hy + 3.8), 0.75 * s, whiskerCol);
+            var wWhite = Whisker.WithAlpha(0.92);
+            c.Line(X(hx - 7.8), Y(hy + 2.4), X(hx - 12.2), Y(hy + 2.1), 0.85 * s, wWhite);
+            c.Line(X(hx - 7.6), Y(hy + 3.7), X(hx - 12.0), Y(hy + 4.9), 0.85 * s, wWhite);
+            c.Line(X(hx + 7.8), Y(hy + 2.4), X(hx + 12.2), Y(hy + 2.1), 0.85 * s, wWhite);
+            c.Line(X(hx + 7.6), Y(hy + 3.7), X(hx + 12.0), Y(hy + 4.9), 0.85 * s, wWhite);
 
-            c.FillPolygon(new List<(Double, Double)> { (X(hx - 1.25), Y(hy + 2.1)), (X(hx + 1.25), Y(hy + 2.1)), (X(hx), Y(hy + 3.4)) }, Nose);
+            c.FillPolygon(new List<(Double, Double)> { (X(hx - 1.3), Y(hy + 2.0)), (X(hx + 1.3), Y(hy + 2.0)), (X(hx), Y(hy + 3.4)) }, Nose);
             if (awake)
             {
-                c.FillEllipse(X(hx), Y(hy + 4.9), 1.15 * s, 0.95 * s, Nose); // tiny "mew!" tongue
+                c.FillEllipse(X(hx), Y(hy + 4.9), 1.1 * s, 0.9 * s, Nose);
             }
 
             var mouthL = Arc(X(hx - 1.05), Y(hy + 4.1), 1.05 * s, 0.85 * s, 4);
@@ -260,17 +287,19 @@ namespace AgentPad.Core
             if (awake)
             {
                 var blinking = (now % 3.4) > 3.26;
-                foreach (var ex in new[] { hx - 3.9, hx + 3.9 })
+                foreach (var ex in new[] { hx - 4.1, hx + 4.1 })
                 {
                     if (blinking)
                     {
-                        c.Polyline(Arc(X(ex), Y(hy - 0.1), 2.1 * s, -1.4 * s), 1.2 * s, Ink);
+                        c.Polyline(Arc(X(ex), Y(hy - 0.1), 2.2 * s, -1.4 * s), 1.2 * s, Ink);
                     }
                     else
                     {
-                        c.FillCircle(X(ex), Y(hy - 0.5), 2.85 * s, Ink);
-                        c.FillCircle(X(ex - 0.85), Y(hy - 1.4), 1.05 * s, Rgba.Hex("#FFFFFF"));
-                        c.FillCircle(X(ex + 0.95), Y(hy + 0.75), 0.5 * s, Rgba.Hex("#FFFFFF").WithAlpha(0.9));
+                        // George's big round sage-olive-gold Scottish Straight eyes!
+                        c.FillCircle(X(ex), Y(hy - 0.4), 3.05 * s, Ink);
+                        c.FillCircle(X(ex), Y(hy - 0.4), 2.4 * s, Iris);
+                        c.FillCircle(X(ex), Y(hy - 0.4), 1.5 * s, Pupil);
+                        c.FillCircle(X(ex - 0.85), Y(hy - 1.25), 0.85 * s, Rgba.Hex("#FFFFFF"));
                     }
                 }
 
@@ -280,11 +309,9 @@ namespace AgentPad.Core
             }
             else
             {
-                // Blissful upward-arching crescent eyes (⌒ ⌒) instead of downward furrowed V's.
-                c.Polyline(Arc(X(hx - 3.9), Y(hy - 0.1), 2.0 * s, -1.55 * s), 1.25 * s, Ink);
-                c.Polyline(Arc(X(hx + 3.9), Y(hy - 0.1), 2.0 * s, -1.55 * s), 1.25 * s, Ink);
+                c.Polyline(Arc(X(hx - 4.1), Y(hy - 0.1), 2.1 * s, -1.55 * s), 1.25 * s, Ink);
+                c.Polyline(Arc(X(hx + 4.1), Y(hy - 0.1), 2.1 * s, -1.55 * s), 1.25 * s, Ink);
 
-                // Glossy nose bubble that grows and shrinks with each breath.
                 var bubble = 1.0 + (2.3 * (0.5 + (0.5 * Math.Sin(now * 2.2))));
                 var bx0 = hx + 3.3 + (bubble * 0.6);
                 var by0 = hy + 3.3;
@@ -367,11 +394,11 @@ namespace AgentPad.Core
             }
         }
 
-        // ── Running cat & yarn (for the parade) ─────────────────────────────────
+        // ── George & Willow chasing yarn (for the parade) ───────────────────────
 
-        /// <summary>The chibi cat bounding playfully, centred at (x, y) in pixels, facing +1 (right) or -1 (left).</summary>
+        /// <summary>George (Scottish Straight) or Willow (Scottish Fold) bounding playfully after yarn.</summary>
         public static void RunningCat(Canvas c, Double x, Double y, Double s, Double dir, Double now) =>
-            RunningCat(c, x, y, s, dir, now, GingerCoat);
+            RunningCat(c, x, y, s, dir, now, GeorgeCoat);
 
         public static void RunningCat(Canvas c, Double x, Double y, Double s, Double dir, Double now, CatCoat coat)
         {
@@ -385,7 +412,6 @@ namespace AgentPad.Core
             var wag = Math.Sin(now * 10.5) * 3.2;
             Double hx = 12.2, hy = -8.6 - bob - (tilt * 0.4);
 
-            // Playful bounding gait: front pair reaches toward the yarn while hind pair pushes off.
             var legs = new List<(Double hx, Double hy, Double fx, Double fy)>();
             for (var i = 0; i < 4; i++)
             {
@@ -398,20 +424,30 @@ namespace AgentPad.Core
                 legs.Add((hipX, hipY, hipX + swing, 10.6 - liftPaw));
             }
 
-            var tailTipPt = (x: X(-16.5 + wag), y: Y(-19.5 - bob));
+            var tailTipPt = (x: X(-16.5 + wag), y: Y(-18.8 - bob));
             var tail = new List<(Double, Double)>
             {
-                (X(-11.8), Y(-2.2 - bob)), (X(-17.8), Y(-7.8 - bob)), (X(-19.2 + (wag * 0.45)), Y(-14.6 - bob)),
+                (X(-11.8), Y(-2.2 - bob)), (X(-17.8), Y(-7.6 - bob)), (X(-19.0 + (wag * 0.45)), Y(-14.2 - bob)),
             };
-            var tailTip = new List<(Double, Double)> { (X(-19.2 + (wag * 0.45)), Y(-14.6 - bob)), tailTipPt };
+            var tailTip = new List<(Double, Double)> { (X(-19.0 + (wag * 0.45)), Y(-14.2 - bob)), tailTipPt };
 
-            var earBTip = (x: hx - 5.0, y: hy - 12.4);
-            var earFTip = (x: hx + 5.6, y: hy - 12.4);
-            var earB = new List<(Double x, Double y)> { (X(hx - 7.0), Y(hy - 3.6)), (X(earBTip.x), Y(earBTip.y)), (X(hx - 1.0), Y(hy - 7.8)) };
-            var earF = new List<(Double x, Double y)> { (X(hx + 1.2), Y(hy - 7.8)), (X(earFTip.x), Y(earFTip.y)), (X(hx + 7.4), Y(hy - 3.2)) };
-            var innerB = new List<(Double, Double)> { (X(hx - 5.8), Y(hy - 4.3)), (X(earBTip.x + 0.4), Y(earBTip.y + 2.0)), (X(hx - 2.0), Y(hy - 7.2)) };
-            var innerF = new List<(Double, Double)> { (X(hx + 2.2), Y(hy - 7.2)), (X(earFTip.x - 0.3), Y(earFTip.y + 2.0)), (X(hx + 6.2), Y(hy - 4.0)) };
-            var earRound = 0.95 * s;
+            // George has neat upright Scottish Straight ears; Willow has folded-forward Scottish Fold cap ears!
+            List<(Double x, Double y)> earB, earF;
+            Double earRound;
+            if (coat.FoldedEars)
+            {
+                earB = new List<(Double x, Double y)> { (X(hx - 6.8), Y(hy - 5.2)), (X(hx - 8.6), Y(hy - 7.8)), (X(hx - 2.2), Y(hy - 8.5)) };
+                earF = new List<(Double x, Double y)> { (X(hx + 1.8), Y(hy - 8.5)), (X(hx + 8.6), Y(hy - 7.2)), (X(hx + 7.2), Y(hy - 4.4)) };
+                earRound = 1.45 * s;
+            }
+            else
+            {
+                var earBTip = (x: hx - 5.6, y: hy - 11.2);
+                var earFTip = (x: hx + 6.0, y: hy - 11.2);
+                earB = new List<(Double x, Double y)> { (X(hx - 7.4), Y(hy - 3.3)), (X(earBTip.x), Y(earBTip.y)), (X(hx - 1.2), Y(hy - 7.6)) };
+                earF = new List<(Double x, Double y)> { (X(hx + 1.4), Y(hy - 7.6)), (X(earFTip.x), Y(earFTip.y)), (X(hx + 7.8), Y(hy - 3.0)) };
+                earRound = 1.15 * s;
+            }
 
             // 1. Outlines.
             foreach (var (lhx, lhy, fx, fy) in legs)
@@ -420,61 +456,85 @@ namespace AgentPad.Core
                 c.FillCircle(X(fx), Y(fy), (2.2 * s) + o, Ink);
             }
 
-            c.Polyline(tail, (3.8 * s) + (2 * o), Ink);
-            c.Polyline(tailTip, (3.8 * s) + (2 * o), Ink);
-            c.FillCircle(tailTipPt.x, tailTipPt.y, (2.0 * s) + o, Ink);
-            c.FillEllipse(X(0), Y(-bob), (13.0 * s) + o, (8.2 * s) + o, Ink);
-            FillRoundedTri(c, earB, earRound + o, Ink);
-            FillRoundedTri(c, earF, earRound + o, Ink);
-            c.FillEllipse(X(hx), Y(hy), (10.0 * s) + o, (9.0 * s) + o, Ink);
-            c.FillEllipse(X(hx + 0.6), Y(hy + 2.0), (10.6 * s) + o, (6.5 * s) + o, Ink);
+            c.Polyline(tail, (4.2 * s) + (2 * o), Ink);
+            c.Polyline(tailTip, (4.2 * s) + (2 * o), Ink);
+            c.FillCircle(tailTipPt.x, tailTipPt.y, (2.2 * s) + o, Ink);
+            c.FillEllipse(X(0), Y(-bob), (13.4 * s) + o, (8.5 * s) + o, Ink);
+            if (!coat.FoldedEars)
+            {
+                FillRoundedTri(c, earB, earRound + o, Ink);
+                FillRoundedTri(c, earF, earRound + o, Ink);
+            }
+
+            c.FillEllipse(X(hx), Y(hy), (10.4 * s) + o, (9.2 * s) + o, Ink);
+            c.FillEllipse(X(hx + 0.5), Y(hy + 2.1), (11.2 * s) + o, (6.8 * s) + o, Ink);
+            if (coat.FoldedEars)
+            {
+                FillRoundedTri(c, earB, earRound + (o * 0.85), Ink);
+                FillRoundedTri(c, earF, earRound + (o * 0.85), Ink);
+            }
 
             // 2. Fills (far legs → body → near legs → head).
             for (var i = 0; i < 4; i += 2)
             {
                 var (lhx, lhy, fx, fy) = legs[i];
                 c.Line(X(lhx), Y(lhy), X(fx), Y(fy), 3.8 * s, coat.Fur);
-                c.FillCircle(X(fx), Y(fy), 2.2 * s, coat.Cream);
+                c.FillCircle(X(fx), Y(fy), 2.2 * s, coat.Paw);
             }
 
-            c.Polyline(tail, 3.8 * s, coat.Fur);
-            c.Polyline(tailTip, 3.8 * s, coat.Cream);
-            c.FillCircle(tailTipPt.x, tailTipPt.y, 2.0 * s, coat.Cream);
+            c.Polyline(tail, 4.2 * s, coat.Fur);
+            c.Polyline(tailTip, 4.1 * s, coat.Paw);
+            c.FillCircle(tailTipPt.x, tailTipPt.y, 2.1 * s, coat.Paw);
 
-            c.FillEllipse(X(0), Y(-bob), 13.0 * s, 8.2 * s, coat.Fur);
-            c.FillEllipse(X(1.2), Y(2.8 - bob), 8.2 * s, 3.9 * s, coat.Belly);
-            c.Line(X(-3.2), Y(-7.4 - bob), X(-2.4), Y(-3.0 - bob), 1.8 * s, coat.Stripe);
-            c.Line(X(1.8), Y(-7.6 - bob), X(2.4), Y(-3.2 - bob), 1.8 * s, coat.Stripe);
+            c.FillEllipse(X(0), Y(-bob), 13.4 * s, 8.5 * s, coat.Fur);
+            c.FillEllipse(X(1.2), Y(2.8 - bob), 8.2 * s, 4.0 * s, coat.Belly);
+            c.Line(X(-3.2), Y(-7.2 - bob), X(-2.4), Y(-3.2 - bob), 1.5 * s, coat.Stripe.WithAlpha(0.65));
+            c.Line(X(1.8), Y(-7.4 - bob), X(2.4), Y(-3.4 - bob), 1.5 * s, coat.Stripe.WithAlpha(0.65));
 
             for (var i = 1; i < 4; i += 2)
             {
                 var (lhx, lhy, fx, fy) = legs[i];
                 c.Line(X(lhx), Y(lhy), X(fx), Y(fy), 3.8 * s, coat.Fur);
-                c.FillCircle(X(fx), Y(fy), 2.2 * s, coat.Cream);
+                c.FillCircle(X(fx), Y(fy), 2.2 * s, coat.Paw);
             }
 
-            FillRoundedTri(c, earB, earRound, coat.Fur);
-            FillRoundedTri(c, earF, earRound, coat.Fur);
-            c.FillPolygon(innerB, InnerEar);
-            c.FillPolygon(innerF, InnerEar);
+            if (!coat.FoldedEars)
+            {
+                FillRoundedTri(c, earB, earRound, coat.Fur);
+                FillRoundedTri(c, earF, earRound, coat.Fur);
+                var innerB = new List<(Double, Double)> { (X(hx - 6.1), Y(hy - 4.1)), (X(hx - 5.1), Y(hy - 9.2)), (X(hx - 2.1), Y(hy - 7.0)) };
+                var innerF = new List<(Double, Double)> { (X(hx + 2.3), Y(hy - 7.0)), (X(hx + 5.6), Y(hy - 9.2)), (X(hx + 6.4), Y(hy - 3.8)) };
+                c.FillPolygon(innerB, InnerEar);
+                c.FillPolygon(innerF, InnerEar);
+            }
 
-            c.FillEllipse(X(hx), Y(hy), 10.0 * s, 9.0 * s, coat.Fur);
-            c.FillEllipse(X(hx + 0.6), Y(hy + 2.0), 10.6 * s, 6.5 * s, coat.Fur);
-            c.Line(X(hx - 0.5), Y(hy - 8.0), X(hx - 0.2), Y(hy - 5.3), 1.2 * s, coat.Stripe);
-            c.Line(X(hx + 2.0), Y(hy - 7.6), X(hx + 1.8), Y(hy - 5.4), 1.05 * s, coat.Stripe);
+            c.FillEllipse(X(hx), Y(hy), 10.4 * s, 9.2 * s, coat.Fur);
+            c.FillEllipse(X(hx + 0.5), Y(hy + 2.1), 11.2 * s, 6.8 * s, coat.Fur);
+            if (coat.FoldedEars)
+            {
+                // Folded-down Scottish Fold cap ears resting snugly atop Willow's round head!
+                FillRoundedTri(c, earB, earRound, coat.Fur);
+                FillRoundedTri(c, earF, earRound, coat.Fur);
+                c.Line(X(hx - 6.5), Y(hy - 5.0), X(hx - 2.6), Y(hy - 7.6), 0.9 * s, Ink.WithAlpha(0.55));
+                c.Line(X(hx + 2.2), Y(hy - 7.6), X(hx + 6.8), Y(hy - 4.5), 0.9 * s, Ink.WithAlpha(0.55));
+            }
 
-            // 3. Expressive 3/4 face looking toward the yarn.
-            c.FillEllipse(X(hx + 3.8), Y(hy + 3.6), 4.4 * s, 3.1 * s, coat.Cream);
-            c.FillEllipse(X(hx - 1.5), Y(hy + 2.9), 2.4 * s, 1.45 * s, Blush.WithAlpha(0.8));
+            c.Line(X(hx - 0.5), Y(hy - 7.8), X(hx - 0.2), Y(hy - 5.3), 1.1 * s, coat.Stripe.WithAlpha(0.75));
+            c.Line(X(hx + 2.0), Y(hy - 7.4), X(hx + 1.8), Y(hy - 5.4), 1.0 * s, coat.Stripe.WithAlpha(0.75));
 
-            c.FillCircle(X(hx + 2.1), Y(hy - 0.8), 2.75 * s, Ink);
-            c.FillCircle(X(hx + 2.1 - (dir * 0.75)), Y(hy - 1.7), 1.0 * s, Rgba.Hex("#FFFFFF"));
-            c.FillCircle(X(hx + 2.1 + (dir * 0.9)), Y(hy + 0.4), 0.48 * s, Rgba.Hex("#FFFFFF").WithAlpha(0.9));
+            // 3. Expressive 3/4 Scottish face with round iris & bright white whiskers.
+            c.FillEllipse(X(hx + 3.9), Y(hy + 3.6), 4.5 * s, 3.1 * s, coat.Cream);
+            c.FillEllipse(X(hx - 1.5), Y(hy + 2.9), 2.3 * s, 1.4 * s, Blush.WithAlpha(0.55));
+
+            c.FillCircle(X(hx + 2.1), Y(hy - 0.7), 2.95 * s, Ink);
+            c.FillCircle(X(hx + 2.1), Y(hy - 0.7), 2.3 * s, coat.Iris);
+            c.FillCircle(X(hx + 2.1), Y(hy - 0.7), 1.45 * s, Pupil);
+            c.FillCircle(X(hx + 2.1 - (dir * 0.75)), Y(hy - 1.55), 0.85 * s, Rgba.Hex("#FFFFFF"));
 
             c.FillPolygon(new List<(Double, Double)> { (X(hx + 5.8), Y(hy + 1.7)), (X(hx + 7.9), Y(hy + 2.2)), (X(hx + 6.4), Y(hy + 3.4)) }, Nose);
             c.Polyline(Arc(X(hx + 4.9), Y(hy + 3.9), 1.2 * s, 0.85 * s, 4), 0.85 * s, Ink);
-            c.Line(X(hx - 3.6), Y(hy + 2.2), X(hx - 6.8), Y(hy + 1.5), 0.75 * s, Ink.WithAlpha(0.6));
-            c.Line(X(hx - 3.5), Y(hy + 3.5), X(hx - 6.7), Y(hy + 3.9), 0.75 * s, Ink.WithAlpha(0.6));
+            c.Line(X(hx - 3.2), Y(hy + 2.4), X(hx - 7.4), Y(hy + 2.0), 0.85 * s, Whisker.WithAlpha(0.9));
+            c.Line(X(hx - 3.1), Y(hy + 3.6), X(hx - 7.3), Y(hy + 4.6), 0.85 * s, Whisker.WithAlpha(0.9));
         }
 
         public static void YarnBall(Canvas c, Double x, Double y, Double s, Double spin, Double trailDir = 0, Double groundY = Double.NaN)
@@ -485,7 +545,6 @@ namespace AgentPad.Core
             var r = 7.2 * s;
             var o = O * s;
 
-            // Optional trailing loose yarn ribbon for the cat to bat at.
             if (trailDir != 0)
             {
                 var gy = Double.IsNaN(groundY) ? y + (6 * s) : groundY;
@@ -508,7 +567,6 @@ namespace AgentPad.Core
             c.FillCircle(x, y, r, col);
             c.FillCircle(x - (2.0 * s), y - (2.2 * s), r * 0.45, light.WithAlpha(0.55));
 
-            // Curved wrapped yarn strands.
             for (var i = 0; i < 3; i++)
             {
                 var a = spin + (i * Math.PI * 2 / 3);
@@ -526,33 +584,31 @@ namespace AgentPad.Core
             }
         }
 
-        // ── Full-pad 9-key Giant Cat ("video wall" across the entire 3×3 keypad) ──
+        // ── Full-pad 9-key George ("video wall" across the entire 3×3 keypad) ───
 
         /// <summary>
-        /// Draws one 3×3-pad-spanning giant chibi cat into key window (<paramref name="ox"/>, <paramref name="oy"/>)
-        /// of a <c>406 × 406</c> grid. Features are aligned to the 9 key windows so ears land in Keys 1 &amp; 3,
-        /// tabby crown in Key 2, starry tracking eyes in Keys 4 &amp; 6, nose/mouth in Key 5, toe-bean kneading
-        /// paws in Keys 7 &amp; 9, and fluffy belly + yarn in Key 8.
+        /// Draws George the Scottish Straight spanning the 3×3 keypad (<c>406 × 406</c> grid):
+        /// rounded Scottish Straight ears in Keys 1 &amp; 3, honey forehead M in Key 2, big round
+        /// olive-gold tracking eyes + white whiskers in Keys 4 &amp; 6, peanut whisker pads + terracotta
+        /// nose in Key 5, kneading buff paws in Keys 7 &amp; 9, and plush cream belly + yarn in Key 8.
         /// </summary>
         public static void GiantCatPad(Canvas c, Double s, Double ox, Double oy, Double t, Double duration)
         {
             Double X(Double gx) => (gx - ox) * s;
             Double Y(Double gy) => (gy - oy) * s;
 
-            // 1. Soft theater veil so all 9 keys fuse into one cohesive 3×3 screen, then dissolve back.
             var fadeIn = Math.Clamp(t / 0.5, 0, 1);
             var fadeOut = Math.Clamp((duration - t) / 0.6, 0, 1);
             var veil = fadeIn * fadeOut;
             c.FillRoundRect(2 * s, 2 * s, c.Width - (4 * s), c.Height - (4 * s), 10 * s, Rgba.Hex("#0D0F16").WithAlpha(0.88 * veil));
             c.StrokeRoundRect(2.5 * s, 2.5 * s, c.Width - (5 * s), c.Height - (5 * s), 9.5 * s, 2 * s, Theme.NeedsYou.WithAlpha(0.35 * veil));
 
-            // 2. Entrance pop-up, purr wiggle, and cozy exit sink.
             Double rise = 0;
             if (t < 0.95)
             {
                 var p = t / 0.95;
                 var u = p - 1;
-                var back = 1 + (2.4 * u * u * u) + (1.4 * u * u); // gentle spring overshoot
+                var back = 1 + (2.4 * u * u * u) + (1.4 * u * u);
                 rise = 370 * (1 - back);
             }
             else if (t > duration - 0.9)
@@ -561,12 +617,12 @@ namespace AgentPad.Core
                 rise = 380 * p * p * p;
             }
 
-            var purring = t >= 4.45 && t <= duration - 0.7;
+            var purring = t >= 4.75 && t <= duration - 0.7;
             var bob = purring ? Math.Sin(t * 9.5) * 3.2 : Math.Sin(t * 2.8) * 3.5;
             var hy = 188 + rise + bob;
             var o = 5.5 * s;
 
-            // Yarn trajectory: arcs Key 1 → Key 2 → Key 3 → swoops onto nose in Key 5 at t=4.25 → bounces to Key 8.
+            // Yarn trajectory: arcs Key 1 → Key 2 → Key 3 → swoops onto George's nose in Key 5 → bounces to Key 8.
             var hasYarn = t >= 0.85 && t <= duration - 0.75;
             Double yarnX = 203, yarnY = 198;
             if (t < 3.4)
@@ -575,25 +631,25 @@ namespace AgentPad.Core
                 yarnX = 48 + (310 * (0.5 - (0.5 * Math.Cos(p * Math.PI * 1.45))));
                 yarnY = 92 - (Math.Abs(Math.Sin(p * Math.PI * 3.0)) * 52) + (p * 18);
             }
-            else if (t < 4.35)
+            else if (t < 4.55)
             {
-                var p = (t - 3.4) / 0.95;
+                var p = (t - 3.4) / 1.15;
                 var ease = p * p * (3 - (2 * p));
                 yarnX = 298 + ((203 - 298) * ease);
                 yarnY = (76 + ((202 - 76) * ease)) - (Math.Sin(p * Math.PI) * 42);
             }
             else
             {
-                var p = Math.Clamp((t - 4.35) / 1.4, 0, 1);
+                var p = Math.Clamp((t - 4.55) / 1.3, 0, 1);
                 yarnX = 203 + (Math.Sin(p * 5) * 14 * (1 - p));
                 yarnY = 202 + (154 * p) - (Math.Abs(Math.Sin(p * Math.PI * 2.2)) * 46 * (1 - (p * 0.6)));
             }
 
-            var earTwitchL = purring ? Math.Sin(t * 12) * 6 : Math.Pow(Math.Max(0, Math.Sin(t * 2.3)), 18) * 9;
-            var earTwitchR = purring ? -Math.Sin(t * 12) * 6 : Math.Pow(Math.Max(0, Math.Sin((t * 2.3) + 1.4)), 18) * 9;
+            var earTwitchL = purring ? Math.Sin(t * 12) * 5 : Math.Pow(Math.Max(0, Math.Sin(t * 2.3)), 18) * 8;
+            var earTwitchR = purring ? -Math.Sin(t * 12) * 5 : Math.Pow(Math.Max(0, Math.Sin((t * 2.3) + 1.4)), 18) * 8;
             var wag = Math.Sin(t * (purring ? 9.0 : 5.2)) * 12;
 
-            // Geometry in full-pad coordinates.
+            // Thick solid plush buff tail.
             var tailPts = new List<(Double, Double)>
             {
                 (X(334), Y(392 + rise)),
@@ -603,70 +659,91 @@ namespace AgentPad.Core
             };
             var tailTipPts = new List<(Double, Double)> { tailPts[2], tailPts[3] };
 
-            var earLTip = (x: 64 - (earTwitchL * 0.5), y: 20 + rise + Math.Abs(earTwitchL * 0.4));
-            var earRTip = (x: 342 + (earTwitchR * 0.5), y: 20 + rise + Math.Abs(earTwitchR * 0.4));
-            var earL = new List<(Double x, Double y)> { (X(46), Y(hy - 48)), (X(earLTip.x), Y(earLTip.y)), (X(148), Y(hy - 98)) };
-            var earR = new List<(Double x, Double y)> { (X(258), Y(hy - 98)), (X(earRTip.x), Y(earRTip.y)), (X(360), Y(hy - 48)) };
-            var innerL = new List<(Double, Double)> { (X(62), Y(hy - 56)), (X(earLTip.x + 6), Y(earLTip.y + 22)), (X(132), Y(hy - 88)) };
-            var innerR = new List<(Double, Double)> { (X(274), Y(hy - 88)), (X(earRTip.x - 6), Y(earRTip.y + 22)), (X(344), Y(hy - 56)) };
-            var earRound = 11.0 * s;
+            // Neat rounded Scottish Straight ears in Keys 1 & 3 (shorter & wider-set than pointed tabby ears).
+            var earLTip = (x: 62 - (earTwitchL * 0.45), y: 38 + rise + Math.Abs(earTwitchL * 0.35));
+            var earRTip = (x: 344 + (earTwitchR * 0.45), y: 38 + rise + Math.Abs(earTwitchR * 0.35));
+            var earL = new List<(Double x, Double y)> { (X(42), Y(hy - 42)), (X(earLTip.x), Y(earLTip.y)), (X(142), Y(hy - 95)) };
+            var earR = new List<(Double x, Double y)> { (X(264), Y(hy - 95)), (X(earRTip.x), Y(earRTip.y)), (X(364), Y(hy - 42)) };
+            var innerL = new List<(Double, Double)> { (X(58), Y(hy - 50)), (X(earLTip.x + 6), Y(earLTip.y + 22)), (X(126), Y(hy - 85)) };
+            var innerR = new List<(Double, Double)> { (X(280), Y(hy - 85)), (X(earRTip.x - 6), Y(earRTip.y + 22)), (X(348), Y(hy - 50)) };
+            var earRound = 15.0 * s;
 
-            // 3. Silhouette ink pass (tail → torso → ears → head).
-            c.Polyline(tailPts, (26 * s) + (2 * o), Ink);
-            c.FillCircle(tailPts[3].Item1, tailPts[3].Item2, (14 * s) + o, Ink);
-            c.FillEllipse(X(203), Y(372 + rise), (160 * s) + o, (108 * s) + o, Ink);
+            // Silhouette ink pass (tail → torso → ears → round Scottish Straight head & wide plush cheeks).
+            c.Polyline(tailPts, (30 * s) + (2 * o), Ink);
+            c.FillCircle(tailPts[3].Item1, tailPts[3].Item2, (16 * s) + o, Ink);
+            c.FillEllipse(X(203), Y(372 + rise), (164 * s) + o, (110 * s) + o, Ink);
             FillRoundedTri(c, earL, earRound + o, Ink);
             FillRoundedTri(c, earR, earRound + o, Ink);
-            c.FillEllipse(X(203), Y(hy), (154 * s) + o, (114 * s) + o, Ink);
-            c.FillEllipse(X(203), Y(hy + 28), (170 * s) + o, (82 * s) + o, Ink);
+            c.FillEllipse(X(203), Y(hy), (158 * s) + o, (116 * s) + o, Ink);
+            c.FillEllipse(X(203), Y(hy + 28), (178 * s) + o, (86 * s) + o, Ink);
 
-            // 4. Fur, belly & tabby stripe fills.
-            c.Polyline(tailPts, 26 * s, Fur);
-            c.Polyline(tailTipPts, 26 * s, Cream);
-            c.FillCircle(tailPts[3].Item1, tailPts[3].Item2, 14 * s, Cream);
+            // Plush champagne-buff coat, oat-cream chest, & solid buff tail.
+            c.Polyline(tailPts, 30 * s, Fur);
+            c.Polyline(tailTipPts, 29 * s, PawFur);
+            c.FillCircle(tailPts[3].Item1, tailPts[3].Item2, 15.5 * s, PawFur);
 
-            c.FillEllipse(X(203), Y(372 + rise), 160 * s, 108 * s, Fur);
-            c.FillEllipse(X(203), Y(384 + rise), 104 * s, 76 * s, Belly);
+            c.FillEllipse(X(203), Y(372 + rise), 164 * s, 110 * s, Fur);
+            c.FillEllipse(X(203), Y(384 + rise), 106 * s, 76 * s, Belly);
 
             FillRoundedTri(c, earL, earRound, Fur);
             FillRoundedTri(c, earR, earRound, Fur);
             c.FillPolygon(innerL, InnerEar);
             c.FillPolygon(innerR, InnerEar);
+            // Soft cream ear-furnishing tufts at the base of George's ears.
+            c.Line(X(62), Y(hy - 54), X(96), Y(hy - 66), 6.5 * s, Cream.WithAlpha(0.75));
+            c.Line(X(344), Y(hy - 54), X(310), Y(hy - 66), 6.5 * s, Cream.WithAlpha(0.75));
 
-            c.FillEllipse(X(203), Y(hy), 154 * s, 114 * s, Fur);
-            c.FillEllipse(X(203), Y(hy + 28), 170 * s, 82 * s, Fur);
+            c.FillEllipse(X(203), Y(hy), 158 * s, 116 * s, Fur);
+            c.FillEllipse(X(203), Y(hy + 28), 178 * s, 86 * s, Fur);
 
-            // Bold tabby crown stripes in Key 2.
-            c.Line(X(203), Y(hy - 108), X(203), Y(hy - 68), 13 * s, Tabby);
-            c.Line(X(170), Y(hy - 102), X(178), Y(hy - 70), 11 * s, Tabby);
-            c.Line(X(236), Y(hy - 102), X(228), Y(hy - 70), 11 * s, Tabby);
+            // Subtle warm honey forehead "M" shading in Key 2.
+            c.Line(X(203), Y(hy - 106), X(203), Y(hy - 68), 10.5 * s, Tabby.WithAlpha(0.72));
+            c.Line(X(171), Y(hy - 100), X(179), Y(hy - 70), 9.0 * s, Tabby.WithAlpha(0.72));
+            c.Line(X(235), Y(hy - 100), X(227), Y(hy - 70), 9.0 * s, Tabby.WithAlpha(0.72));
 
-            // 5. Face across Keys 4, 5, 6: rosy cheeks, whiskers, muzzle, nose & ":3" smile.
-            c.FillEllipse(X(203), Y(hy + 38), 46 * s, 31 * s, Cream);
-            c.FillEllipse(X(48), Y(hy + 44), 23 * s, 14 * s, Blush.WithAlpha(0.82));
-            c.FillEllipse(X(358), Y(hy + 44), 23 * s, 14 * s, Blush.WithAlpha(0.82));
+            // Plump ivory-cream peanut whisker pads + chin in Key 5, soft cheek warmth, and long curved white whiskers!
+            c.FillEllipse(X(178), Y(hy + 38), 32 * s, 23 * s, Cream);
+            c.FillEllipse(X(228), Y(hy + 38), 32 * s, 23 * s, Cream);
+            c.FillEllipse(X(203), Y(hy + 50), 28 * s, 18 * s, Cream);
+            c.FillEllipse(X(46), Y(hy + 44), 22 * s, 13 * s, Blush.WithAlpha(0.50));
+            c.FillEllipse(X(360), Y(hy + 44), 22 * s, 13 * s, Blush.WithAlpha(0.50));
 
-            var wCol = Ink.WithAlpha(0.72);
-            c.Line(X(36), Y(hy + 32), X(8), Y(hy + 22), 4.2 * s, wCol);
-            c.Line(X(36), Y(hy + 50), X(8), Y(hy + 56), 4.2 * s, wCol);
-            c.Line(X(370), Y(hy + 32), X(398), Y(hy + 22), 4.2 * s, wCol);
-            c.Line(X(370), Y(hy + 50), X(398), Y(hy + 56), 4.2 * s, wCol);
-
-            // Cute pink nose & kitty mouth right in Key 5.
-            c.FillPolygon(new List<(Double, Double)>
+            var wWhite = Whisker.WithAlpha(0.95);
+            for (var wi = 0; wi < 3; wi++)
             {
-                (X(190), Y(hy + 17)), (X(216), Y(hy + 17)), (X(203), Y(hy + 31)),
-            }, Nose);
-            if (purring || (t >= 4.15 && t < 4.5))
-            {
-                c.FillEllipse(X(203), Y(hy + 48), 12 * s, 11 * s, Nose);
-                c.FillEllipse(X(203), Y(hy + 51), 9 * s, 7 * s, InnerEar);
+                var wy0 = hy + 30 + (wi * 10);
+                var drop = 6 + (wi * 12);
+                var leftPts = new List<(Double, Double)>();
+                var rightPts = new List<(Double, Double)>();
+                for (var k = 0; k <= 5; k++)
+                {
+                    leftPts.Add(Bez((X(148), Y(wy0)), (X(68), Y(wy0 - 2)), (X(6), Y(wy0 + drop)), k / 5.0));
+                    rightPts.Add(Bez((X(258), Y(wy0)), (X(338), Y(wy0 - 2)), (X(400), Y(wy0 + drop)), k / 5.0));
+                }
+
+                c.Polyline(leftPts, 3.6 * s, wWhite);
+                c.Polyline(rightPts, 3.6 * s, wWhite);
             }
 
-            c.Polyline(Arc(X(191), Y(hy + 38), 12 * s, 9.5 * s, 6), 5.2 * s, Ink);
-            c.Polyline(Arc(X(215), Y(hy + 38), 12 * s, 9.5 * s, 6), 5.2 * s, Ink);
+            // Terracotta-rose nose & kitty mouth right in Key 5.
+            c.FillPolygon(new List<(Double, Double)>
+            {
+                (X(188), Y(hy + 17)), (X(218), Y(hy + 17)), (X(203), Y(hy + 33)),
+            }, Ink);
+            c.FillPolygon(new List<(Double, Double)>
+            {
+                (X(190), Y(hy + 18.5)), (X(216), Y(hy + 18.5)), (X(203), Y(hy + 31.5)),
+            }, Nose);
+            if (purring || (t >= 4.35 && t < 4.75))
+            {
+                c.FillEllipse(X(203), Y(hy + 48), 11 * s, 10 * s, Nose);
+                c.FillEllipse(X(203), Y(hy + 50), 8 * s, 6 * s, InnerEar);
+            }
 
-            // Giant eyes in Keys 4 & 6: track the yarn ball, blink, then turn into blissful ⌒ ⌒ crescents!
+            c.Polyline(Arc(X(191), Y(hy + 38), 12 * s, 9.5 * s, 6), 5.0 * s, Ink);
+            c.Polyline(Arc(X(215), Y(hy + 38), 12 * s, 9.5 * s, 6), 5.0 * s, Ink);
+
+            // George's big round pale olive-gold Scottish Straight eyes in Keys 4 & 6!
             var blinking = t > 2.42 && t < 2.58;
             foreach (var ex in new[] { 86.0, 320.0 })
             {
@@ -680,20 +757,20 @@ namespace AgentPad.Core
                     var dx = yarnX - ex;
                     var dy = yarnY - ey;
                     var dist = Math.Max(1, Math.Sqrt((dx * dx) + (dy * dy)));
-                    var gazeX = (dx / dist) * Math.Min(7.5, dist * 0.06);
-                    var gazeY = (dy / dist) * Math.Min(6.0, dist * 0.05);
+                    var gazeX = (dx / dist) * Math.Min(7.0, dist * 0.055);
+                    var gazeY = (dy / dist) * Math.Min(5.5, dist * 0.045);
 
-                    c.FillCircle(X(ex), Y(ey), 27.5 * s, Ink);
-                    c.FillCircle(X(ex + gazeX), Y(ey + gazeY + 5), 18 * s, Rgba.Hex("#54341E"));
-                    c.FillCircle(X(ex + gazeX), Y(ey + gazeY), 16 * s, Ink);
-                    c.FillCircle(X(ex + (gazeX * 0.8) - 8.5), Y(ey + (gazeY * 0.8) - 9.5), 9.2 * s, Rgba.Hex("#FFFFFF"));
-                    c.FillCircle(X(ex + (gazeX * 0.8) + 9.0), Y(ey + (gazeY * 0.8) + 8.0), 4.4 * s, Rgba.Hex("#FFFFFF").WithAlpha(0.92));
-                    c.FillCircle(X(ex + (gazeX * 0.8) + 7.5), Y(ey + (gazeY * 0.8) - 10.0), 2.5 * s, Rgba.Hex("#FFFFFF").WithAlpha(0.85));
+                    c.FillCircle(X(ex), Y(ey), 29.0 * s, Ink);
+                    c.FillCircle(X(ex + (gazeX * 0.35)), Y(ey + (gazeY * 0.35)), 24.2 * s, Iris);
+                    c.FillCircle(X(ex + (gazeX * 0.5)), Y(ey + (gazeY * 0.5)), 19.8 * s, IrisGlow);
+                    c.FillCircle(X(ex + gazeX), Y(ey + gazeY), 14.2 * s, Pupil);
+                    c.FillCircle(X(ex + (gazeX * 0.8) - 8.5), Y(ey + (gazeY * 0.8) - 9.5), 7.8 * s, Rgba.Hex("#FFFFFF"));
+                    c.FillCircle(X(ex + (gazeX * 0.8) + 8.5), Y(ey + (gazeY * 0.8) + 7.5), 3.6 * s, Rgba.Hex("#FFFFFF").WithAlpha(0.9));
                 }
             }
 
-            // 6. Giant toe-bean paws in Keys 7 & 9 (kneading "biscuits", plus a nose-boop swat at t≈4.3!).
-            var swat = t >= 4.05 && t <= 4.75 ? Math.Sin((t - 4.05) / 0.7 * Math.PI) : 0;
+            // Kneading warm buff paws in Keys 7 & 9, plus a nose-boop swat!
+            var swat = t >= 4.25 && t <= 4.95 ? Math.Sin((t - 4.25) / 0.7 * Math.PI) : 0;
             var kneadL = Math.Sin(t * 7.5) * 10;
             var kneadR = Math.Sin((t * 7.5) + Math.PI) * 10;
             var pawLX = 74 + (swat * 86);
@@ -704,7 +781,6 @@ namespace AgentPad.Core
             GiantPaw(c, X(pawLX), Y(pawLY), s, o);
             GiantPaw(c, X(pawRX), Y(pawRY), s, o);
 
-            // 7. Bouncing yarn ball & purr hearts/sparkles!
             if (hasYarn)
             {
                 YarnBall(c, X(yarnX), Y(yarnY + (rise * 0.25)), 2.2 * s, t * 7.5);
@@ -723,7 +799,7 @@ namespace AgentPad.Core
                 };
                 foreach (var (bx, by, delay, isHeart) in bursts)
                 {
-                    var age = (t - 4.45 - delay) % 1.45;
+                    var age = (t - 4.75 - delay) % 1.45;
                     if (age < 0)
                     {
                         continue;
@@ -748,11 +824,11 @@ namespace AgentPad.Core
         private static void GiantPaw(Canvas c, Double cx, Double cy, Double s, Double o)
         {
             c.FillEllipse(cx, cy, (34 * s) + o, (25 * s) + o, Ink);
-            c.FillEllipse(cx, cy, 34 * s, 25 * s, Cream);
-            c.FillEllipse(cx, cy + (5 * s), 13 * s, 9.5 * s, InnerEar); // main pad
-            c.FillCircle(cx - (14 * s), cy - (8 * s), 5.5 * s, InnerEar);
-            c.FillCircle(cx, cy - (11.5 * s), 5.8 * s, InnerEar);
-            c.FillCircle(cx + (14 * s), cy - (8 * s), 5.5 * s, InnerEar);
+            c.FillEllipse(cx, cy, 34 * s, 25 * s, PawFur);
+            c.FillEllipse(cx, cy + (5 * s), 13 * s, 9.5 * s, Nose.WithAlpha(0.88));
+            c.FillCircle(cx - (14 * s), cy - (8 * s), 5.5 * s, Nose.WithAlpha(0.88));
+            c.FillCircle(cx, cy - (11.5 * s), 5.8 * s, Nose.WithAlpha(0.88));
+            c.FillCircle(cx + (14 * s), cy - (8 * s), 5.5 * s, Nose.WithAlpha(0.88));
         }
     }
 }
