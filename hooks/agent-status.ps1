@@ -141,7 +141,7 @@ try {
             beats      = [int64[]]@($beats)
         }
         if ($null -ne $in.progress -and ([string]$in.progress) -match '^\d+$') {
-            $outObj['progress'] = [Math]::Clamp([int]$in.progress, 0, 100)
+            $outObj['progress'] = [Math]::Min(100, [Math]::Max(0, [int]$in.progress))
         } elseif ($state -eq 'running' -and $prev -and $null -ne $prev.progress) {
             $outObj['progress'] = [int]$prev.progress
         }

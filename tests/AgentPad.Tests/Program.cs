@@ -45,6 +45,7 @@ namespace AgentPad.Tests
             Run(nameof(OversizedSlotFilesAreSkipped), OversizedSlotFilesAreSkipped);
             Run(nameof(QuestionDeckAnswersViaKeypadAndDialpad), QuestionDeckAnswersViaKeypadAndDialpad);
             Run(nameof(SteeringStorePersistsModeAndEffort), SteeringStorePersistsModeAndEffort);
+            Run(nameof(WorkspaceSummaryAndEntryBadgeRenderCleanly), WorkspaceSummaryAndEntryBadgeRenderCleanly);
 
             Console.WriteLine();
             Console.WriteLine($"{_passed} passed, {Failures.Count} failed");
@@ -546,6 +547,65 @@ namespace AgentPad.Tests
             hub.StepEffort(1);
             var reloaded = new SteeringStore(root).Load();
             Assert(reloaded.Mode == "autopilot" && reloaded.Effort == "deep", $"persisted: {reloaded.Mode}/{reloaded.Effort}");
+            Directory.Delete(root, true);
+        }
+
+        private static void WorkspaceSummaryAndEntryBadgeRenderCleanly()
+        {
+            var root = Path.Combine(Path.GetTempPath(), "agentpad-ws-" + Guid.NewGuid().ToString("N"));
+            var slotsDir = Path.Combine(root, "slots");
+            var qDir = Path.Combine(root, "questions");
+            Directory.CreateDirectory(slotsDir);
+            Directory.CreateDirectory(qDir);
+            var now = 8000.0;
+            var hub = new AgentHub(new SlotStore(slotsDir, () => (Int64)now, _ => true), () => now, new PromptStore(root, () => (Int64)now, _ => true));
+            var summaryEvents = 0;
+            hub.SummaryChanged += () => summaryEvents++;
+
+            hub.Refresh();
+            var baselineEvents = summaryEvents;
+            now += 1;
+            hub.Refresh();
+            Assert(summaryEvents == baselineEvents, "idle workspace badge triggers 0 redundant redraws");
+
+            var idleFrame = hub.RenderWorkspaceEntry(116, 116);
+            Assert(idleFrame.Texts.Any(t => t.Text == "AgentPad"), "idle workspace entry shows AgentPad");
+
+            void PutSlot(String key, String state, Int64 since) => File.WriteAllText(Path.Combine(slotsDir, key + ".json"),
+                $"{{\"tool\":\"claude\",\"kind\":\"session\",\"session\":\"{key}\",\"project\":\"{key}\",\"state\":\"{state}\",\"ts\":{(Int64)now},\"since\":{since}}}");
+
+            PutSlot("api", "running", (Int64)now);
+            PutSlot("docs", "done", (Int64)now);
+            hub.Refresh();
+            Assert(hub.Summary.Running == 1 && hub.Summary.Done == 1 && summaryEvents > baselineEvents, "running summary updated");
+            var runFrame = hub.RenderWorkspaceEntry(116, 116);
+            Assert(runFrame.Texts.Any(t => t.Text == "api") && runFrame.Texts.Any(t => t.Text == "1 done"), "running entry shows active label + done count");
+
+            PutSlot("billing", "needs_you", (Int64)now - 150);
+            hub.Refresh();
+            Assert(hub.Summary.Waiting == 1 && hub.Summary.UrgentWaiting, "urgent waiting summary");
+
+            File.WriteAllText(Path.Combine(qDir, "q1.json"),
+                "{\"id\":\"q1\",\"tool\":\"claude\",\"project\":\"auth\",\"question\":\"Pick DB?\",\"options\":[\"Postgres\",\"SQLite\"],\"ts\":8000,\"expires\":8300}");
+            hub.Refresh();
+            Assert(hub.Summary.HasQuestion && hub.Summary.Waiting == 2, "question counted in workspace summary");
+
+            foreach (var size in new[] { 116, 96, 80 })
+            {
+                foreach (var s in new[]
+                {
+                    new WorkspaceSummary(0, 0, false, 0, false, ""),
+                    new WorkspaceSummary(2, 0, false, 1, false, ""),
+                    new WorkspaceSummary(1, 1, true, 0, false, "very-long-service-name-here"),
+                    new WorkspaceSummary(1, 2, false, 0, true, "auth"),
+                })
+                {
+                    var f = KeyFace.RenderWorkspaceEntry(s, size, size, now);
+                    Assert(f.Png != null && f.Png.Length > 100, "workspace png");
+                    Assert(f.Texts.All(t => t.X >= 0 && t.Y >= 0 && t.X + t.W <= size + 1 && t.Y + t.H <= size + 1), $"workspace text fits at {size}px");
+                }
+            }
+
             Directory.Delete(root, true);
         }
     }

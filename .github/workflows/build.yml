@@ -47,8 +47,26 @@ jobs:
           $slot = Get-Content -Raw (Join-Path $env:AGENTPAD_HOME "slots/win1.json") | ConvertFrom-Json
           if ($slot.state -ne "needs_you") { throw "Expected needs_you: $($slot.state)" }
           & ./hooks/agentpad.ps1 done "Shipped" --tool claude --id win1
+          $m = & ./hooks/agentpad.ps1 mode careful --effort deep | ConvertFrom-Json
+          if ($m.mode -ne "careful" -or $m.effort -ne "deep") { throw "Unexpected mode: $m" }
           & ./hooks/agentpad.ps1 clear
           if (Test-Path (Join-Path $env:AGENTPAD_HOME "slots/win1.json")) { throw "Expected clear to remove done slot" }
+
+          # Test Windows PowerShell 5.1 (.NET Framework 4.8) end-to-end via agentpad.cmd + install.ps1
+          cmd /c .\hooks\agentpad.cmd working "ps51" --progress 75 --tool claude --id win51 --name ps51app
+          $slot51 = Get-Content -Raw (Join-Path $env:AGENTPAD_HOME "slots/win51.json") | ConvertFrom-Json
+          if ($slot51.progress -ne 75 -or $slot51.project -ne "ps51app") { throw "PS 5.1 progress slot failed: $($slot51 | ConvertTo-Json)" }
+
+          $fakeHome = Join-Path $env:RUNNER_TEMP "agentpad-win-home"
+          New-Item -ItemType Directory -Force -Path (Join-Path $fakeHome ".claude") | Out-Null
+          [System.IO.File]::WriteAllText((Join-Path $fakeHome ".claude/settings.json"), '{"theme":"dark"}')
+          [System.IO.File]::WriteAllText((Join-Path $fakeHome ".claude.json"), '{}')
+          $env:AGENTPAD_HOME_ROOT = $fakeHome
+          powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File ./scripts/install.ps1 -HooksOnly -WithMcp
+          $claudeSettings = Get-Content -Raw (Join-Path $fakeHome ".claude/settings.json") | ConvertFrom-Json
+          $claudeMcp = Get-Content -Raw (Join-Path $fakeHome ".claude.json") | ConvertFrom-Json
+          if ($claudeSettings.theme -ne "dark" -or -not $claudeSettings.hooks.SessionStart) { throw "Windows install.ps1 hook merge failed" }
+          if ($claudeMcp.mcpServers.agentpad.command -ne "powershell.exe") { throw "Windows install.ps1 -WithMcp failed" }
 
       - name: Compile check against stub API
         run: dotnet build -c Release -p:StubPluginApi=true src/AgentPadPlugin/AgentPadPlugin.csproj
@@ -83,6 +101,8 @@ jobs:
           name: agentpad-dist
           path: |
             dist/AgentPad.lplug4
+            dist/AgentPad-Keypad.lp5
+            dist/AgentPad-Dialpad.lp5
             dist/agentpad-macos.tar.gz
             dist/agentpad-windows.zip
             dist/SHA256SUMS
@@ -94,6 +114,8 @@ jobs:
         with:
           subject-path: |
             dist/AgentPad.lplug4
+            dist/AgentPad-Keypad.lp5
+            dist/AgentPad-Dialpad.lp5
             dist/agentpad-macos.tar.gz
             dist/agentpad-windows.zip
 
@@ -117,6 +139,8 @@ jobs:
           generate_release_notes: true
           files: |
             dist/AgentPad.lplug4
+            dist/AgentPad-Keypad.lp5
+            dist/AgentPad-Dialpad.lp5
             dist/agentpad-macos.tar.gz
             dist/agentpad-windows.zip
             dist/SHA256SUMS

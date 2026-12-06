@@ -188,6 +188,12 @@ fi
 
 case "$MODE" in
   install)
+    if [ -f "$HERE/profiles/AgentPad-Keypad.lp5" ] && [ "$HOOKS_ONLY" = false ]; then
+      say "Logi Options+ layout (pick either)"
+      say "  1-key setup:  drag 'AgentPad Workspace (all 9 keys)' onto any single key"
+      say "  Full profile: click '+' -> Import Profile and pick $HERE/profiles/AgentPad-Keypad.lp5"
+      say ""
+    fi
     say "Done. Restart running agent sessions so they pick up the hooks."
     case ":$PATH:" in
       *":$HOME/.agentboard/bin:"*) ;;

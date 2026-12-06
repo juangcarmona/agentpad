@@ -30,33 +30,53 @@ When three or more agents are all busy and none are waiting on you, the nine key
 
 **Terminal switching caveats.** On macOS, pressing a key selects the exact tab in Terminal.app or iTerm2, since both expose tab TTYs to AppleScript. Ghostty, Warp, and VS Code's integrated terminal don't expose tab TTYs, so on macOS those show live status without switching tabs. On Windows, pressing a key brings the owning Windows Terminal, PowerShell, or editor window to the front, though Windows Terminal doesn't expose an API to switch its internal tabs from outside.
 
-## Setup (macOS and Windows)
+## Setup
 
-You need Logi Options+ 6.4 or newer and an [MX Creative Keypad](https://link.amazon/B08f9yW2Y) *(affiliate link)*, MX Creative Console, or Loupedeck Live/CT. macOS uses `jq` (`brew install jq`); Windows uses built-in PowerShell with no extra packages.
+Requires Logi Options+ 6.4 or newer and an [MX Creative Keypad](https://link.amazon/B08f9yW2Y) *(affiliate link)*, MX Creative Console, or Loupedeck Live/CT.
 
-### Prebuilt release (no .NET SDK needed)
+### Step 1: Install AgentPad
 
-On macOS:
+**Auto-install (one command):**
+
+macOS:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/rickcrawford/agentpad/main/install.sh | bash
+```
+
+Windows (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/rickcrawford/agentpad/main/install.ps1 | iex
+```
+
+That checks the SHA-256 signature against the latest GitHub release, backs up your existing agent configs (`*.agentpad.bak`), wires up hooks and the MCP server, and opens `AgentPad.lplug4` in Logi Options+. On macOS it installs `jq` via Homebrew if you don't already have it.
+
+**Download and inspect first (two commands):**
+
+macOS:
 
 ```bash
 curl -fsSL https://github.com/rickcrawford/agentpad/releases/latest/download/agentpad-macos.tar.gz | tar -xz
-cd agentpad-*
-bash scripts/install.sh --with-mcp     # backs up configs, wires hooks + MCP, opens AgentPad.lplug4
+bash agentpad-*/scripts/install.sh --with-mcp     # add --dry-run first to preview config diffs
 ```
 
-On Windows, download `agentpad-windows.zip` from [GitHub Releases](https://github.com/rickcrawford/agentpad/releases/latest), unzip it, and run:
+Windows (PowerShell):
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
+curl.exe -fsSLO https://github.com/rickcrawford/agentpad/releases/latest/download/agentpad-windows.zip
+Expand-Archive agentpad-windows.zip -DestinationPath .
+powershell -ExecutionPolicy Bypass -File .\agentpad-*\scripts\install.ps1 -WithMcp
 ```
 
-### Mapping the keys in Logi Options+
+### Step 2: Add it to Logi Options+
 
-1. Open [Logi Options+](https://www.logitech.com/software/logi-options-plus.html), pick your keypad, and select a profile (*All applications* keeps it visible everywhere).
-2. Under **AgentPad > Agent keys**, drag **Agent 1** through **Agent 9** onto the nine keys in order.
-3. Restart any agent sessions that were already running so they pick up the hooks, or run `bash scripts/demo.sh` to put a pretend team on the pad for 90 seconds.
+You don't have to drag nine actions onto nine keys one by one. Pick whichever fits how you use your pad:
 
-The first time you press a key on macOS, the OS will ask if *Logi Plugin Service* can control Terminal or iTerm2. Allow it so tab switching works.
+1. **One button on your current profile.** In [Logi Options+](https://www.logitech.com/software/logi-options-plus.html), drag **AgentPad Workspace (all 9 keys)** from **AgentPad > Agent keys** onto any single key. Closed, that button shows a live summary badge (running count, campfire, napping cat, or `ASK`). Tap it to open all nine AgentPad keys on page 1 and controls on page 2 (`>`); hold any key for half a second to exit back to your main layout.
+2. **Import a full profile.** In the top profile bar of Logi Options+, click **`+` > Import Profile** and pick `~/.agentboard/release/current/profiles/AgentPad-Keypad.lp5` (or `profiles/AgentPad-Keypad.lp5` inside the extracted folder, plus `AgentPad-Dialpad.lp5` if you have the Dialpad). That populates all nine agent keys on page 1 and utility/show controls on page 2 in one import. **Agent 1** through **Agent 9** are also under **AgentPad > Agent keys** if you prefer placing individual keys yourself.
+
+Restart any agent sessions that were already running so they pick up the hooks, or run `bash ~/.agentboard/release/current/scripts/demo.sh` (or `bash scripts/demo.sh` from a clone) to put a pretend team on the pad for 90 seconds. The first time you press a key on macOS, allow *Logi Plugin Service* to control Terminal or iTerm2 so tab switching works.
 
 ## Dialpad controls (optional)
 
@@ -111,10 +131,10 @@ Built-in launcher IDs: `claude`, `agy`, `codex`, `copilot`, `gemini`, `aider`, `
 Building the plugin yourself requires the [.NET 10 SDK](https://dotnet.microsoft.com/download):
 
 ```bash
-dotnet run --project tests/AgentPad.Tests     # 28 unit tests (core, renderer, prompts, dialpad)
+dotnet run --project tests/AgentPad.Tests     # 29 unit tests (core, renderer, prompts, dialpad, workspace)
 bash tests/hooks-test.sh                      # 44 hook, CLI, ask, and MCP tests
 dotnet build -c Release src/AgentPadPlugin    # builds and hot-reloads into Logi Plugin Service
-bash scripts/pack.sh                          # writes dist/AgentPad.lplug4 + macOS and Windows archives
+bash scripts/pack.sh                          # writes dist/AgentPad.lplug4 + .lp5 profiles + OS archives
 ```
 
 ## License

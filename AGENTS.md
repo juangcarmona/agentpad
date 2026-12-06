@@ -39,7 +39,8 @@ agentpad done "migration complete, tests green" --tool cursor
   - `Launchpad.cs`: Idle-state 9-key Launchpad catalog, custom vector icons, and macOS/Windows app & terminal launching.
   - `Board.cs`, `SlotStore.cs` & `AgentHub.cs`: Sticky 9-key assignment, prompt deck override, Dialpad scrub/confirm, dirty-signature diffing (zero idle USB redraws), and animation clock.
   - `TerminalFocus.cs`: Focuses `iTerm2`/`Terminal.app` tabs on macOS and terminal/IDE windows by PID ancestry on Windows.
-- `src/AgentPadPlugin/`: Logi Actions SDK (`Loupedeck`) plugin: 9 slot keys (`AgentSlotCommand`), Dialpad rotary adjustments (`AgentScrubDial`, `AgentSteeringDial`), Dialpad tactile buttons (`DialpadButtonCommand`), utility keys, and standalone launchers.
+- `src/AgentPadPlugin/`: Logi Actions SDK (`Loupedeck`) plugin: 1-button `AgentPadWorkspaceFolder` (`PluginDynamicFolder` opening all 9 keys on Page 1 and controls on Page 2), 9 direct slot keys (`AgentSlotCommand`), Dialpad rotary adjustments (`AgentScrubDial`, `AgentSteeringDial`), Dialpad tactile buttons (`DialpadButtonCommand`), utility keys, and standalone launchers.
+- `profiles/` & `scripts/build-profiles.py`: Pre-built cross-platform Logi Options+ `.lp5` device profiles (`AgentPad-Keypad.lp5` and `AgentPad-Dialpad.lp5`) for 1-click import via `+ > Import Profile`.
 - `hooks/`: `agentpad-mcp.py` (stdlib Python 3 stdio MCP server), `agent-status` + `agentpad` (POSIX), and `agent-status.ps1` + `agentpad.ps1` + `agentpad.cmd` (Windows PowerShell).
 
 ### Non-Negotiable Engineering Invariants
@@ -52,7 +53,7 @@ agentpad done "migration complete, tests green" --tool cursor
 ### Build & Verification Commands
 
 ```bash
-dotnet run --project tests/AgentPad.Tests     # 28 C# unit & adversarial tests
+dotnet run --project tests/AgentPad.Tests     # 29 C# unit & adversarial tests
 bash tests/hooks-test.sh                      # 44 hook, CLI, ask & MCP tests
 dotnet build -c Release -p:StubPluginApi=true src/AgentPadPlugin/AgentPadPlugin.csproj
 ```

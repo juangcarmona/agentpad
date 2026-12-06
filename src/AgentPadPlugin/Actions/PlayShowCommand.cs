@@ -19,7 +19,7 @@ namespace Loupedeck.AgentPadPlugin
 
         protected override void RunCommand(String actionParameter)
         {
-            var kind = actionParameter switch
+            var kind = Tail(actionParameter) switch
             {
                 "giant" => ShowKind.GiantCat,
                 "star" => ShowKind.ShootingStar,
@@ -32,12 +32,29 @@ namespace Loupedeck.AgentPadPlugin
         protected override String GetCommandDisplayName(String actionParameter, PluginImageSize imageSize) => "";
 
         protected override BitmapImage GetCommandImage(String actionParameter, PluginImageSize imageSize) =>
-            actionParameter switch
+            Tail(actionParameter) switch
             {
                 "giant" => FaceDrawer.Label(imageSize, "BIG", "cat", Theme.NeedsYou, false),
                 "star" => FaceDrawer.Label(imageSize, "star", "show", Theme.Running, false),
                 "confetti" => FaceDrawer.Label(imageSize, "party", "show", Theme.Done, false),
                 _ => FaceDrawer.Label(imageSize, "cat", "show", Theme.NeedsYou, false),
             };
+
+        private static String Tail(String p)
+        {
+            if (String.IsNullOrEmpty(p))
+            {
+                return "";
+            }
+
+            var sep = p.LastIndexOf("___", StringComparison.Ordinal);
+            if (sep >= 0 && sep + 3 < p.Length)
+            {
+                return p.Substring(sep + 3);
+            }
+
+            var dot = p.LastIndexOf('.');
+            return dot >= 0 && dot < p.Length - 1 ? p.Substring(dot + 1) : p;
+        }
     }
 }

@@ -73,6 +73,85 @@ namespace AgentPad.Core
             return new KeyFrame { Png = frame.Png, Texts = frame.Texts, OverlayPng = overlay.ToPng(), Animated = true };
         }
 
+        /// <summary>Draws the single-key workspace launcher/status tile for <c>AgentPadWorkspaceFolder</c>.</summary>
+        public static KeyFrame RenderWorkspaceEntry(WorkspaceSummary summary, Int32 width, Int32 height, Double nowSeconds)
+        {
+            var c = new Canvas(width, height);
+            c.Clear(Theme.Background);
+            var texts = new List<TextOp>();
+            var s = Math.Min(width, height) / 116.0;
+            Double W = width, H = height;
+            var boxW = (Int32)(W - (14 * s));
+
+            if (summary.HasQuestion)
+            {
+                var recCol = Rgba.Hex("#34D399");
+                c.FillRoundRect(2 * s, 2 * s, W - (4 * s), H - (4 * s), 10 * s, Theme.NeedsYou.WithAlpha(0.14));
+                c.StrokeRoundRect(2.5 * s, 2.5 * s, W - (5 * s), H - (5 * s), 9.5 * s, 2.8 * s, Theme.NeedsYou);
+                c.FillCircle(17 * s, 17 * s, 8.5 * s, Theme.NeedsYou);
+                texts.Add(new TextOp("?", (Int32)(9 * s), (Int32)(9 * s), (Int32)(16 * s), (Int32)(16 * s), Theme.OnAmber, Font(12, s)));
+                c.FillRoundRect(W - (44 * s), 9 * s, 36 * s, 16 * s, 5 * s, recCol.WithAlpha(0.22));
+                texts.Add(new TextOp("ASK", (Int32)(W - (44 * s)), (Int32)(9 * s), (Int32)(36 * s), (Int32)(16 * s), recCol, Font(9, s)));
+
+                var qLabel = summary.ActiveLabel?.Length > 0 ? summary.ActiveLabel : "question";
+                texts.Add(new TextOp(Fit(qLabel, boxW, Font(13, s)), (Int32)(7 * s), (Int32)(38 * s), boxW, (Int32)(20 * s), Theme.Title, Font(13, s)));
+                texts.Add(new TextOp("needs choice", (Int32)(7 * s), (Int32)(60 * s), boxW, (Int32)(16 * s), Theme.NeedsYou, Font(10, s)));
+                texts.Add(new TextOp("tap to answer", (Int32)(7 * s), (Int32)(86 * s), boxW, (Int32)(15 * s), recCol, Font(10, s)));
+                return new KeyFrame { Png = c.ToPng(), Texts = texts };
+            }
+
+            if (summary.Waiting > 0)
+            {
+                var col = summary.UrgentWaiting ? Theme.Urgent : Theme.NeedsYou;
+                c.FillRoundRect(2 * s, 2 * s, W - (4 * s), H - (4 * s), 10 * s, col.WithAlpha(0.14));
+                c.StrokeRoundRect(2.5 * s, 2.5 * s, W - (5 * s), H - (5 * s), 9.5 * s, 2.8 * s, col);
+
+                var title = summary.Waiting == 1 && summary.ActiveLabel?.Length > 0 ? summary.ActiveLabel : $"{summary.Waiting} waiting";
+                var sub = summary.Waiting == 1 ? "needs you" : (summary.Running > 0 ? $"{summary.Running} running" : "tap to open");
+                texts.Add(new TextOp(Fit(title, boxW, Font(13, s)), (Int32)(7 * s), (Int32)(12 * s), boxW, (Int32)(19 * s), Theme.Title, Font(13, s)));
+                texts.Add(new TextOp(Fit(sub, boxW, Font(10, s)), (Int32)(7 * s), (Int32)(32 * s), boxW, (Int32)(15 * s), col, Font(10, s)));
+                Whimsy.SleepingCat(c, 56, 95, s, nowSeconds, summary.UrgentWaiting, col);
+                return new KeyFrame { Png = c.ToPng(), Texts = texts };
+            }
+
+            if (summary.Running > 0)
+            {
+                c.StrokeRoundRect(2.5 * s, 2.5 * s, W - (5 * s), H - (5 * s), 9.5 * s, 2.4 * s, Theme.Running);
+                var title = summary.Running == 1 && summary.ActiveLabel?.Length > 0 ? summary.ActiveLabel : $"{summary.Running} running";
+                var sub = summary.Done > 0 ? $"{summary.Done} done" : "agents busy";
+                texts.Add(new TextOp(Fit(title, boxW, Font(13, s)), (Int32)(7 * s), (Int32)(12 * s), boxW, (Int32)(19 * s), Theme.Title, Font(13, s)));
+                texts.Add(new TextOp(Fit(sub, boxW, Font(10, s)), (Int32)(7 * s), (Int32)(32 * s), boxW, (Int32)(15 * s), Theme.Running, Font(10, s)));
+                Whimsy.Campfire(c, 58, 97, s, nowSeconds, 0.72, Array.Empty<Int64>());
+                return new KeyFrame { Png = c.ToPng(), Texts = texts };
+            }
+
+            var borderCol = summary.Done > 0 ? Theme.Done : Rgba.Hex("#383A42");
+            c.StrokeRoundRect(2.5 * s, 2.5 * s, W - (5 * s), H - (5 * s), 9.5 * s, 1.8 * s, borderCol);
+
+            Rgba[] palette =
+            {
+                Rgba.Hex("#D97757"), Rgba.Hex("#A57CF0"), Rgba.Hex("#10A37F"),
+                Rgba.Hex("#79C0FF"), Rgba.Hex("#4C8DF6"), Rgba.Hex("#38BDF8"),
+                Rgba.Hex("#34D399"), Rgba.Hex("#EF9F27"), Rgba.Hex("#888780"),
+            };
+            for (var r = 0; r < 3; r++)
+            {
+                for (var col = 0; col < 3; col++)
+                {
+                    var cellCol = palette[(r * 3) + col];
+                    var kx = (40 + (col * 13)) * s;
+                    var ky = (14 + (r * 13)) * s;
+                    c.FillRoundRect(kx, ky, 10 * s, 10 * s, 2.6 * s, cellCol.WithAlpha(0.28));
+                    c.StrokeRoundRect(kx, ky, 10 * s, 10 * s, 2.6 * s, 1.2 * s, cellCol.WithAlpha(0.85));
+                }
+            }
+
+            texts.Add(new TextOp("AgentPad", (Int32)(7 * s), (Int32)(60 * s), boxW, (Int32)(18 * s), Theme.Title, Font(13, s)));
+            texts.Add(new TextOp(summary.Done > 0 ? $"{summary.Done} done" : "all 9 keys", (Int32)(7 * s), (Int32)(80 * s), boxW, (Int32)(15 * s),
+                summary.Done > 0 ? Theme.Done : Theme.Subtle, Font(10, s)));
+            return new KeyFrame { Png = c.ToPng(), Texts = texts };
+        }
+
         private static KeyFrame RenderBase(Tile tile, Int32 width, Int32 height, Double nowSeconds)
         {
             var c = new Canvas(width, height);

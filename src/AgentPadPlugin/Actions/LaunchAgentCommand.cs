@@ -45,6 +45,12 @@ namespace Loupedeck.AgentPadPlugin
                 return "claude";
             }
 
+            var sep = parameter.LastIndexOf("___", StringComparison.Ordinal);
+            if (sep >= 0 && sep + 3 < parameter.Length)
+            {
+                return parameter.Substring(sep + 3);
+            }
+
             var idx = parameter.LastIndexOf('.');
             return idx >= 0 && idx < parameter.Length - 1 ? parameter.Substring(idx + 1) : parameter;
         }

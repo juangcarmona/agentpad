@@ -50,8 +50,17 @@ $pos = @()
 $runArgs = @()
 
 if ($cmd -eq 'mcp') {
-    & python $mcpPy @rest
-    exit $LASTEXITCODE
+    if (Get-Command python -ErrorAction SilentlyContinue) {
+        & python $mcpPy @rest
+    } elseif (Get-Command python3 -ErrorAction SilentlyContinue) {
+        & python3 $mcpPy @rest
+    } elseif (Get-Command py -ErrorAction SilentlyContinue) {
+        & py -3 $mcpPy @rest
+    } else {
+        [Console]::Error.WriteLine('agentpad mcp requires Python 3 on PATH')
+        exit 1
+    }
+    exit $(if ($null -ne $LASTEXITCODE) { $LASTEXITCODE } else { 0 })
 }
 
 for ($i = 0; $i -lt $rest.Count; $i++) {
@@ -101,11 +110,17 @@ switch ($cmd) {
         if ($agent) { Send-Hook 'SubagentStart' }
         Send-Hook 'PreToolUse' '' $msg
     }
-    { $_ -in @('wait', 'ask', 'needs-you') } { Send-Hook 'Notification' (if ($msg) { $msg } else { 'waiting for you' }) }
+    { $_ -in @('wait', 'ask-wait', 'needs-you') } {
+        $waitMsg = if ($msg) { $msg } else { 'waiting for you' }
+        Send-Hook 'Notification' $waitMsg
+    }
     { $_ -in @('done', 'finish', 'finished') } {
         if ($agent) { Send-Hook 'SubagentStop' $msg } else { Send-Hook 'Stop' $msg }
     }
-    { $_ -in @('error', 'fail', 'failed') } { Send-Hook 'StopFailure' (if ($msg) { $msg } else { 'error' }) }
+    { $_ -in @('error', 'fail', 'failed') } {
+        $errMsg = if ($msg) { $msg } else { 'error' }
+        Send-Hook 'StopFailure' $errMsg
+    }
     { $_ -in @('end', 'stop') } {
         if ($agent) {
             $sSafe = $session -replace '[^A-Za-z0-9_.-]', '_'
@@ -124,17 +139,23 @@ switch ($cmd) {
         $exe = [string]$runArgs[0]
         $exeArgs = if ($runArgs.Count -gt 1) { $runArgs[1..($runArgs.Count - 1)] } else { @() }
         $last = 0L
-        & $exe @exeArgs 2>&1 | ForEach-Object {
-            $line = [string]$_
-            Write-Output $line
-            $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
-            if ($now -gt $last) {
-                $last = $now
-                $short = if ($line.Length -gt 60) { $line.Substring(0, 60) } else { $line }
-                Send-Hook 'PreToolUse' '' $short
+        $prevEap = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            & $exe @exeArgs 2>&1 | ForEach-Object {
+                $line = [string]$_
+                Write-Output $line
+                $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+                if ($now -gt $last) {
+                    $last = $now
+                    $short = if ($line.Length -gt 60) { $line.Substring(0, 60) } else { $line }
+                    Send-Hook 'PreToolUse' '' $short
+                }
             }
+            $code = if ($null -ne $LASTEXITCODE) { $LASTEXITCODE } else { 0 }
+        } finally {
+            $ErrorActionPreference = $prevEap
         }
-        $code = if ($null -ne $LASTEXITCODE) { $LASTEXITCODE } else { 0 }
         $env:AGENTPAD_PID = '0'
         if ($code -eq 0) {
             if ($agent) { Send-Hook 'SubagentStop' "$($runArgs -join ' '): ok" } else { Send-Hook 'Stop' "$($runArgs -join ' '): ok" }
@@ -164,7 +185,8 @@ switch ($cmd) {
         Write-Output "cleared $n"
     }
     { $_ -in @('ask', 'confirm') } {
-        $qText = if ($cmd -eq 'confirm') { $msg } else { [string]$pos[0] }
+        $qText = if ($cmd -eq 'confirm') { $msg } elseif ($pos.Count -gt 0) { [string]$pos[0] } else { '' }
+        if ($cmd -eq 'confirm' -and -not $qText) { [Console]::Error.WriteLine('usage: agentpad confirm "<question>"'); exit 2 }
         $opts = if ($cmd -eq 'confirm') { @('Approve', 'Reject') } elseif ($pos.Count -gt 1) { $pos[1..($pos.Count - 1)] } else { @() }
         if ($opts.Count -lt 2 -or $opts.Count -gt 7) { [Console]::Error.WriteLine('agentpad ask requires 2..7 options'); exit 2 }
         if ($cmd -eq 'confirm' -and -not $rec) { $rec = '0' }
@@ -199,6 +221,7 @@ switch ($cmd) {
         } finally {
             Remove-Item -Force -ErrorAction SilentlyContinue $qFile
         }
+        if ($jsonOut) { Write-Output '{"cancelled":true,"reason":"timeout"}' }
         exit 124
     }
     'mode' {

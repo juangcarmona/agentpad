@@ -13,7 +13,7 @@ namespace Loupedeck.AgentPadPlugin
         private String _lastLabel = "agents";
 
         public AgentScrubDial()
-            : base(displayName: "Scrub agents & choices", description: "Turn to cycle active agents or question options A–G", groupName: "Agent dialpad", hasReset: true)
+            : base(displayName: "Scrub agents & choices", description: "Turn to cycle active agents or question options A to G", groupName: "Agent dialpad", hasReset: true)
         {
         }
 
@@ -96,6 +96,12 @@ namespace Loupedeck.AgentPadPlugin
                 return "effort";
             }
 
+            var sep = p.LastIndexOf("___", StringComparison.Ordinal);
+            if (sep >= 0 && sep + 3 < p.Length)
+            {
+                return p.Substring(sep + 3);
+            }
+
             var idx = p.LastIndexOf('.');
             return idx >= 0 && idx < p.Length - 1 ? p.Substring(idx + 1) : p;
         }
@@ -159,6 +165,12 @@ namespace Loupedeck.AgentPadPlugin
             if (String.IsNullOrEmpty(p))
             {
                 return "confirm";
+            }
+
+            var sep = p.LastIndexOf("___", StringComparison.Ordinal);
+            if (sep >= 0 && sep + 3 < p.Length)
+            {
+                return p.Substring(sep + 3);
             }
 
             var idx = p.LastIndexOf('.');

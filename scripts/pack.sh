@@ -42,10 +42,15 @@ else
   (cd "$OUT_DIR" && zip -qr "$LPLUG" metadata bin)
 fi
 
+# Rebuild deterministic Logi Options+ (.lp5) device profiles and copy to dist/.
+python3 scripts/build-profiles.py
+cp profiles/AgentPad-Keypad.lp5 profiles/AgentPad-Dialpad.lp5 "$DIST_DIR/"
+
 # 1. macOS bundle
 MAC_STAGE="$DIST_DIR/agentpad-$VERSION"
-mkdir -p "$MAC_STAGE/hooks" "$MAC_STAGE/scripts" "$MAC_STAGE/docs"
+mkdir -p "$MAC_STAGE/hooks" "$MAC_STAGE/scripts" "$MAC_STAGE/docs" "$MAC_STAGE/profiles"
 cp "$LPLUG" "$MAC_STAGE/AgentPad.lplug4"
+cp profiles/AgentPad-Keypad.lp5 profiles/AgentPad-Dialpad.lp5 "$MAC_STAGE/profiles/"
 cp hooks/agent-status hooks/agentpad hooks/agentpad-mcp.py "$MAC_STAGE/hooks/"
 chmod 755 "$MAC_STAGE/hooks/agent-status" "$MAC_STAGE/hooks/agentpad" "$MAC_STAGE/hooks/agentpad-mcp.py"
 cp scripts/install.sh scripts/demo.sh "$MAC_STAGE/scripts/"
@@ -54,13 +59,14 @@ cp docs/AGENT_INSTRUCTIONS.md "$MAC_STAGE/docs/"
 cp README.md LICENSE AGENTS.md llms.txt "$MAC_STAGE/"
 
 TARBALL="$DIST_DIR/agentpad-macos.tar.gz"
-tar -C "$DIST_DIR" -czf "$TARBALL" "agentpad-$VERSION"
+COPYFILE_DISABLE=1 tar -C "$DIST_DIR" -czf "$TARBALL" "agentpad-$VERSION"
 rm -rf "$MAC_STAGE"
 
 # 2. Windows bundle
 WIN_STAGE="$DIST_DIR/agentpad-$VERSION-windows"
-mkdir -p "$WIN_STAGE/hooks" "$WIN_STAGE/scripts" "$WIN_STAGE/docs"
+mkdir -p "$WIN_STAGE/hooks" "$WIN_STAGE/scripts" "$WIN_STAGE/docs" "$WIN_STAGE/profiles"
 cp "$LPLUG" "$WIN_STAGE/AgentPad.lplug4"
+cp profiles/AgentPad-Keypad.lp5 profiles/AgentPad-Dialpad.lp5 "$WIN_STAGE/profiles/"
 cp hooks/agent-status.ps1 hooks/agentpad.ps1 hooks/agentpad.cmd hooks/agentpad-mcp.py "$WIN_STAGE/hooks/"
 cp scripts/install.ps1 "$WIN_STAGE/scripts/"
 cp docs/AGENT_INSTRUCTIONS.md "$WIN_STAGE/docs/"
@@ -73,9 +79,9 @@ rm -rf "$WIN_STAGE"
 (
   cd "$DIST_DIR"
   if command -v shasum >/dev/null 2>&1; then
-    shasum -a 256 AgentPad.lplug4 agentpad-macos.tar.gz agentpad-windows.zip > SHA256SUMS
+    shasum -a 256 AgentPad.lplug4 AgentPad-Keypad.lp5 AgentPad-Dialpad.lp5 agentpad-macos.tar.gz agentpad-windows.zip > SHA256SUMS
   elif command -v sha256sum >/dev/null 2>&1; then
-    sha256sum AgentPad.lplug4 agentpad-macos.tar.gz agentpad-windows.zip > SHA256SUMS
+    sha256sum AgentPad.lplug4 AgentPad-Keypad.lp5 AgentPad-Dialpad.lp5 agentpad-macos.tar.gz agentpad-windows.zip > SHA256SUMS
   fi
 )
 

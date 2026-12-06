@@ -8,6 +8,14 @@ namespace AgentPad.Core
     using System.Threading;
     using System.Threading.Tasks;
 
+    public readonly record struct WorkspaceSummary(
+        Int32 Running,
+        Int32 Waiting,
+        Boolean UrgentWaiting,
+        Int32 Done,
+        Boolean HasQuestion,
+        String ActiveLabel);
+
     /// <summary>
     /// Owns the live state: watches the status and question folders, keeps the board, prompt deck,
     /// steering mode and choreographer up to date, runs the animation clock, and tells keys &amp; dials
@@ -38,6 +46,7 @@ namespace AgentPad.Core
         private Int32 _selectedKey = -1;
         private Double _selectedUntil;
         private Int64 _scrubFocusSeq;
+        private WorkspaceSummary _summary;
 
         public AgentHub(SlotStore store = null, Func<Double> clock = null, PromptStore prompts = null, SteeringStore steering = null)
         {
@@ -59,9 +68,23 @@ namespace AgentPad.Core
         /// <summary>Raised when steering mode / effort or dial state changes.</summary>
         public event Action SteeringChanged;
 
+        /// <summary>Raised when the closed workspace entry tile summary changes (zero idle redraws).</summary>
+        public event Action SummaryChanged;
+
         public PadSettings Settings { get; }
 
         public Int32 WaitingCount { get; private set; }
+
+        public WorkspaceSummary Summary
+        {
+            get
+            {
+                lock (this._gate)
+                {
+                    return this._summary;
+                }
+            }
+        }
 
         public SteeringState CurrentSteering => this._steering.Load();
 
@@ -165,6 +188,7 @@ namespace AgentPad.Core
         public void Refresh()
         {
             Int32 waiting;
+            var summaryChanged = false;
             var dirty = new Boolean[Board.Keys];
             lock (this._gate)
             {
@@ -202,21 +226,58 @@ namespace AgentPad.Core
                 var showActive = activeQ == null && this._choreographer.Current?.IsActive(now) == true;
                 for (var i = 0; i < Board.Keys; i++)
                 {
-                    var sig = SignatureOf(this._board.Tiles[i], now, showActive);
+                    var tile = this._board.Tiles[i];
+                    var sig = SignatureOf(tile, now, showActive);
                     if (!String.Equals(sig, this._signatures[i], StringComparison.Ordinal))
                     {
                         this._signatures[i] = sig;
                         dirty[i] = true;
                     }
+
+                    if (!showActive && !IsTileAnimated(tile, now))
+                    {
+                        this._animated[i] = false;
+                    }
                 }
 
-                waiting = records.Count(r => r.State == AgentState.NeedsYou) + questions.Count;
+                var waitingRecords = records.Where(r => r.State == AgentState.NeedsYou).ToList();
+                var runningRecords = records.Where(r => r.State == AgentState.Running).ToList();
+                var doneCount = records.Count(r => r.State == AgentState.Done);
+                var urgentWaiting = waitingRecords.Any(r => (now - r.Since) > KeyFace.EscalateAfterSeconds);
+                waiting = waitingRecords.Count + questions.Count;
+
+                var activeLabel = activeQ != null
+                    ? (activeQ.Project.Length > 0 ? activeQ.Project : "question")
+                    : waitingRecords.Count == 1
+                        ? waitingRecords[0].Title
+                        : runningRecords.Count == 1
+                            ? runningRecords[0].Title
+                            : "";
+
+                var nextSummary = new WorkspaceSummary(
+                    runningRecords.Count,
+                    waiting,
+                    urgentWaiting,
+                    doneCount,
+                    activeQ != null,
+                    activeLabel);
+
+                if (!nextSummary.Equals(this._summary))
+                {
+                    this._summary = nextSummary;
+                    summaryChanged = true;
+                }
             }
 
             if (waiting != this.WaitingCount)
             {
                 this.WaitingCount = waiting;
                 this.WaitingChanged?.Invoke();
+            }
+
+            if (summaryChanged)
+            {
+                this.SummaryChanged?.Invoke();
             }
 
             for (var i = 0; i < Board.Keys; i++)
@@ -227,6 +288,17 @@ namespace AgentPad.Core
                 }
             }
         }
+
+        private static Boolean IsTileAnimated(Tile tile, Double now) => tile.Kind switch
+        {
+            TileKind.QuestionHeader => true,
+            TileKind.Overflow => tile.Hidden.Any(r => r.State == AgentState.NeedsYou),
+            TileKind.Agent => tile.Agent.State == AgentState.Running
+                || tile.Agent.State == AgentState.NeedsYou
+                || tile.Agent.State == AgentState.Error
+                || (tile.Agent.State == AgentState.Done && Math.Max(0, now - tile.Agent.Since) < 1.6),
+            _ => false,
+        };
 
         private static String SignatureOf(Tile tile, Double now, Boolean showActive)
         {
@@ -327,6 +399,20 @@ namespace AgentPad.Core
             var frame = KeyFace.Render(tile, width, height, now, show, key);
             this._animated[key] = frame.Animated && this.Settings.Animations;
             return frame;
+        }
+
+        /// <summary>Renders the single-key workspace entry badge when the AgentPad Workspace folder is closed.</summary>
+        public KeyFrame RenderWorkspaceEntry(Int32 width, Int32 height)
+        {
+            WorkspaceSummary summary;
+            Double now;
+            lock (this._gate)
+            {
+                now = this._clock();
+                summary = this._summary;
+            }
+
+            return KeyFace.RenderWorkspaceEntry(summary, width, height, now);
         }
 
         // ── Keypad & Dialpad actions ────────────────────────────────────────────
