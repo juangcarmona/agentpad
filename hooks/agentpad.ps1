@@ -11,16 +11,26 @@ agentpad: put any agent, script or job on your AgentPad keypad.
   agentpad error   ["what went wrong"]    stopped with an error (red key)
   agentpad end                            remove it from the pad
   agentpad run [opts] -- <command...>     wrap a command and stream its status
+  agentpad ask "<q>" "<A>" "<B>"...       show A-G options on keypad & wait for press
+  agentpad confirm "<question>"           1-tap Approve / Reject on keypad
+  agentpad mode [mode] [--effort level]   read or set Dialpad steering mode
+  agentpad mcp                            run stdio MCP server (requires python)
   agentpad list                           show what's on the pad
   agentpad clear                          remove finished, stopped, and idle agents
 
-Options: --id ID | --tool NAME | --name TITLE | --parent ID | --role TYPE
+Options: --id ID | --tool NAME | --name TITLE | --parent ID | --role TYPE | --progress N | --recommended IDX
 "@
 }
 
 $hook = Join-Path $PSScriptRoot 'agent-status.ps1'
 if (-not (Test-Path $hook)) { $hook = Join-Path $HOME '.agentboard\bin\agent-status.ps1' }
-$slots = Join-Path $HOME '.agentboard\slots'
+$mcpPy = Join-Path $PSScriptRoot 'agentpad-mcp.py'
+if (-not (Test-Path $mcpPy)) { $mcpPy = Join-Path $HOME '.agentboard\bin\agentpad-mcp.py' }
+$root = if ($env:AGENTPAD_HOME) { $env:AGENTPAD_HOME } else { Join-Path $HOME '.agentboard' }
+$slots = Join-Path $root 'slots'
+$qdir = Join-Path $root 'questions'
+$adir = Join-Path $root 'answers'
+$modeFile = Join-Path $root 'mode.json'
 $env:AGENTPAD_CLI = '1'
 
 $cmd = if ($args.Count -gt 0) { [string]$args[0] } else { '' }
@@ -31,24 +41,39 @@ $tool = if ($env:AGENTPAD_TOOL) { $env:AGENTPAD_TOOL } else { 'agent' }
 $name = if ($env:AGENTPAD_NAME) { $env:AGENTPAD_NAME } else { '' }
 $parent = if ($env:AGENTPAD_PARENT) { $env:AGENTPAD_PARENT } else { '' }
 $role = if ($env:AGENTPAD_ROLE) { $env:AGENTPAD_ROLE } else { '' }
-$msgParts = @()
+$progress = ''
+$rec = ''
+$timeout = 300
+$effort = ''
+$jsonOut = $false
+$pos = @()
 $runArgs = @()
+
+if ($cmd -eq 'mcp') {
+    & python $mcpPy @rest
+    exit $LASTEXITCODE
+}
 
 for ($i = 0; $i -lt $rest.Count; $i++) {
     switch ([string]$rest[$i]) {
-        '--id'     { $id = [string]$rest[++$i] }
-        '--tool'   { $tool = [string]$rest[++$i] }
-        '--name'   { $name = [string]$rest[++$i] }
-        '--parent' { $parent = [string]$rest[++$i] }
-        '--role'   { $role = [string]$rest[++$i] }
-        '--'       { if ($i + 1 -lt $rest.Count) { $runArgs = $rest[($i + 1)..($rest.Count - 1)] }; break }
+        '--id'          { $id = [string]$rest[++$i] }
+        '--tool'        { $tool = [string]$rest[++$i] }
+        '--name'        { $name = [string]$rest[++$i] }
+        '--parent'      { $parent = [string]$rest[++$i] }
+        '--role'        { $role = [string]$rest[++$i] }
+        '--progress'    { $progress = [string]$rest[++$i] }
+        { $_ -in @('--recommended', '-r') } { $rec = [string]$rest[++$i] }
+        { $_ -in @('--timeout', '-t') }     { $timeout = [int]$rest[++$i] }
+        { $_ -in @('--effort', '-e') }      { $effort = [string]$rest[++$i] }
+        '--json'        { $jsonOut = $true }
+        '--'            { if ($i + 1 -lt $rest.Count) { $runArgs = $rest[($i + 1)..($rest.Count - 1)] }; break }
         { $_ -in @('-h', '--help') } { Show-Usage; exit 0 }
-        default    { $msgParts += [string]$rest[$i] }
+        default         { $pos += [string]$rest[$i] }
     }
     if ($runArgs.Count -gt 0) { break }
 }
 
-$msg = $msgParts -join ' '
+$msg = $pos -join ' '
 $cwd = (Get-Location).Path
 if (-not $id) { $id = "$tool-$(Split-Path -Leaf $cwd)" }
 $session = if ($parent) { $parent } else { $id }
@@ -61,6 +86,7 @@ function Send-Hook([string]$ev, [string]$m = '', [string]$tn = '') {
         $payload.agent_type = if ($role) { $role } else { $agent }
     }
     if ($name) { $payload.project = $name }
+    if ($progress -match '^\d+$') { $payload.progress = [int]$progress }
     if ($ev -eq 'Notification') { $payload.notification_type = 'agent_needs_input'; $payload.message = $m }
     elseif ($ev -eq 'StopFailure') { $payload.error_type = if ($m) { $m } else { 'error' } }
     elseif ($ev -eq 'PreToolUse') { $payload.tool_name = $tn }
@@ -136,6 +162,60 @@ switch ($cmd) {
             }
         }
         Write-Output "cleared $n"
+    }
+    { $_ -in @('ask', 'confirm') } {
+        $qText = if ($cmd -eq 'confirm') { $msg } else { [string]$pos[0] }
+        $opts = if ($cmd -eq 'confirm') { @('Approve', 'Reject') } elseif ($pos.Count -gt 1) { $pos[1..($pos.Count - 1)] } else { @() }
+        if ($opts.Count -lt 2 -or $opts.Count -gt 7) { [Console]::Error.WriteLine('agentpad ask requires 2..7 options'); exit 2 }
+        if ($cmd -eq 'confirm' -and -not $rec) { $rec = '0' }
+        New-Item -ItemType Directory -Force -Path $qdir, $adir | Out-Null
+        $now = [int64][DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+        $qid = "q-$now-$([Guid]::NewGuid().ToString('N').Substring(0, 8))"
+        $qFile = Join-Path $qdir "$qid.json"
+        $aFile = Join-Path $adir "$qid.json"
+        $qObj = [ordered]@{
+            id = $qid; session = $session; tool = $tool
+            project = if ($name) { $name } else { Split-Path -Leaf $cwd }
+            question = $qText; options = $opts; tty = ''; pid = 0
+            ts = $now; expires = $now + $timeout
+        }
+        if ($rec -match '^\d+$') { $qObj['recommended'] = [int]$rec } elseif ($rec) { $qObj['recommended'] = $rec }
+        [System.IO.File]::WriteAllText($qFile, ($qObj | ConvertTo-Json -Compress), [System.Text.UTF8Encoding]::new($false))
+        try {
+            $deadline = (Get-Date).AddSeconds($timeout)
+            while ((Get-Date) -lt $deadline) {
+                if (Test-Path $aFile) {
+                    $ansRaw = Get-Content -Raw $aFile
+                    Remove-Item -Force -ErrorAction SilentlyContinue $aFile, $qFile
+                    $ans = $ansRaw | ConvertFrom-Json
+                    if ($jsonOut) { Write-Output $ansRaw }
+                    if ($ans.cancelled) { exit 130 }
+                    if ($cmd -eq 'confirm') { if ($ans.selected_index -eq 0) { exit 0 } else { exit 1 } }
+                    if (-not $jsonOut) { Write-Output $ans.selected_option }
+                    exit 0
+                }
+                Start-Sleep -Milliseconds 120
+            }
+        } finally {
+            Remove-Item -Force -ErrorAction SilentlyContinue $qFile
+        }
+        exit 124
+    }
+    'mode' {
+        New-Item -ItemType Directory -Force -Path $root | Out-Null
+        $cur = if (Test-Path $modeFile) { Get-Content -Raw $modeFile | ConvertFrom-Json } else { [pscustomobject]@{ mode = 'standard'; effort = 'balanced' } }
+        $newMode = if ($pos.Count -gt 0) { $pos[0] } else { '' }
+        if (-not $newMode -and -not $effort) {
+            @{ mode = $cur.mode; effort = $cur.effort } | ConvertTo-Json -Compress
+        } else {
+            $out = @{
+                mode = if ($newMode) { $newMode } else { $cur.mode }
+                effort = if ($effort) { $effort } else { $cur.effort }
+                ts = [int64][DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+            }
+            [System.IO.File]::WriteAllText($modeFile, ($out | ConvertTo-Json -Compress), [System.Text.UTF8Encoding]::new($false))
+            $out | ConvertTo-Json -Compress
+        }
     }
     { $_ -in @('', '-h', '--help', 'help') } { Show-Usage }
     default { [Console]::Error.WriteLine("agentpad: unknown command '$cmd' (try: agentpad --help)"); exit 2 }

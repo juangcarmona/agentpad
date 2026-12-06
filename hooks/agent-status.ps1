@@ -140,6 +140,11 @@ try {
             since      = if ($state -eq $prevState -and $prev.since) { [int64]$prev.since } else { $now }
             beats      = $beats
         }
+        if ($null -ne $in.progress -and ([string]$in.progress) -match '^\d+$') {
+            $outObj['progress'] = [Math]::Clamp([int]$in.progress, 0, 100)
+        } elseif ($state -eq 'running' -and $prev -and $null -ne $prev.progress) {
+            $outObj['progress'] = [int]$prev.progress
+        }
 
         $tmp = Join-Path $dir (".tmp." + [Guid]::NewGuid().ToString('N'))
         $json = $outObj | ConvertTo-Json -Compress -Depth 4

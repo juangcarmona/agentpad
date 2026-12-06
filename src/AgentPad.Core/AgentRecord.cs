@@ -30,6 +30,9 @@ namespace AgentPad.Core
         public String Tty { get; set; } = "";
         public Int32 Pid { get; set; }
 
+        /// <summary>Optional task progress percentage (0..100), or -1 when unreported.</summary>
+        public Int32 Progress { get; set; } = -1;
+
         /// <summary>Unix seconds of the last event.</summary>
         public Int64 Ts { get; set; }
 
@@ -60,6 +63,9 @@ namespace AgentPad.Core
                 Detail = Str(r, "detail"),
                 Tty = Str(r, "tty"),
                 Pid = (Int32)Num(r, "pid"),
+                Progress = r.TryGetProperty("progress", out var pr) && (pr.ValueKind == JsonValueKind.Number || pr.ValueKind == JsonValueKind.String)
+                    ? Math.Clamp((Int32)Num(r, "progress"), 0, 100)
+                    : -1,
                 Ts = Num(r, "ts"),
                 Since = Num(r, "since"),
             };

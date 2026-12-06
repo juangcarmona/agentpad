@@ -17,10 +17,13 @@ Paste this block into the agent's instruction file: `AGENTS.md`, `CLAUDE.md`, `.
 I watch your progress on a status keypad. Report your state with the `agentpad` command
 (it's quick, prints nothing, and never fails the task; if it's missing, carry on without it):
 
-- When you start or resume work: `agentpad working "<one-line task>" --tool cursor`
-- Before you stop to ask me a question or wait for my approval: `agentpad wait "<the question, short>" --tool cursor`
+- When you start or resume work: `agentpad working "<one-line task>" --tool cursor` (add `--progress 0..100` when progress is measurable)
+- When asking a multiple-choice question (2–7 options): `agentpad ask "<short question>" "<Option A>" "<Option B>" --recommended 0 --tool cursor`
+- When asking a yes/no confirmation: `agentpad confirm "<short question>" --tool cursor`
+- Before you stop for free-form input: `agentpad wait "<the question, short>" --tool cursor`
 - When you finish: `agentpad done "<one-line result>" --tool cursor`
 - If you give up or hit an error you can't fix: `agentpad error "<short reason>" --tool cursor`
+- Before starting a big task, check the user's Dialpad steering preference: `agentpad mode` (`mode` + `effort`)
 - For a long command, wrap it so the keypad shows activity: `agentpad run --tool cursor -- <command>`
 
 If you start helper agents or parallel tasks, give each one its own key:

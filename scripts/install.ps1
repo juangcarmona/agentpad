@@ -74,10 +74,11 @@ function Merge-HooksJson([string]$File, [string]$Tool, [int]$Timeout, [bool]$Nam
 
 Write-Host 'Hook scripts'
 if (-not $Uninstall -and -not $DryRun) {
-    New-Item -ItemType Directory -Force -Path $BinDir, $SlotsDir | Out-Null
+    New-Item -ItemType Directory -Force -Path $BinDir, $SlotsDir, (Join-Path $HOME '.agentboard\questions'), (Join-Path $HOME '.agentboard\answers') | Out-Null
     Copy-Item -Force (Join-Path $Here 'hooks\agent-status.ps1') (Join-Path $BinDir 'agent-status.ps1')
     Copy-Item -Force (Join-Path $Here 'hooks\agentpad.ps1') (Join-Path $BinDir 'agentpad.ps1')
     Copy-Item -Force (Join-Path $Here 'hooks\agentpad.cmd') (Join-Path $BinDir 'agentpad.cmd')
+    Copy-Item -Force (Join-Path $Here 'hooks\agentpad-mcp.py') (Join-Path $BinDir 'agentpad-mcp.py')
     Write-Host "  installed  $HookScript"
     Write-Host "  installed  $(Join-Path $BinDir 'agentpad.cmd')"
 } elseif ($DryRun) {

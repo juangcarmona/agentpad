@@ -10,6 +10,9 @@ namespace AgentPad.Core
         Agent,
         Overflow,
         Launcher,
+        QuestionHeader,
+        QuestionOption,
+        QuestionTerminal,
     }
 
     public sealed class Tile
@@ -19,6 +22,9 @@ namespace AgentPad.Core
         public TileKind Kind { get; init; }
         public AgentRecord Agent { get; init; }
         public LauncherSpec Launcher { get; init; }
+        public QuestionPrompt Question { get; init; }
+        public Int32 OptionIndex { get; init; }
+        public Boolean Selected { get; init; }
 
         /// <summary>For the overflow tile: the agents not on screen, most urgent first.</summary>
         public IReadOnlyList<AgentRecord> Hidden { get; init; } = Array.Empty<AgentRecord>();
@@ -59,8 +65,32 @@ namespace AgentPad.Core
             records.Count == 0
             || records.All(r => r.State == AgentState.Idle && now - r.Since > SlotStore.SessionDoneToIdle.TotalSeconds);
 
-        public void Update(IReadOnlyList<AgentRecord> records, Int64 now, IReadOnlyList<LauncherSpec> launchers = null)
+        public static Tile[] BuildQuestionTiles(QuestionPrompt q, Int32 selectedOption)
         {
+            var tiles = new Tile[Keys];
+            tiles[0] = new Tile { Kind = TileKind.QuestionHeader, Question = q };
+            var count = Math.Min(QuestionPrompt.MaxOptions, q.Options.Count);
+            var sel = Math.Clamp(selectedOption, 0, Math.Max(0, count - 1));
+            for (var i = 1; i < Keys - 1; i++)
+            {
+                var optIdx = i - 1;
+                tiles[i] = optIdx < count
+                    ? new Tile { Kind = TileKind.QuestionOption, Question = q, OptionIndex = optIdx, Selected = optIdx == sel }
+                    : Tile.Empty;
+            }
+
+            tiles[Keys - 1] = new Tile { Kind = TileKind.QuestionTerminal, Question = q };
+            return tiles;
+        }
+
+        public void Update(IReadOnlyList<AgentRecord> records, Int64 now, IReadOnlyList<LauncherSpec> launchers = null, QuestionPrompt activeQuestion = null, Int32 selectedIndex = -1)
+        {
+            if (activeQuestion != null && activeQuestion.Options.Count > 0)
+            {
+                this._tiles = BuildQuestionTiles(activeQuestion, selectedIndex < 0 ? activeQuestion.RecommendedIndex : selectedIndex);
+                return;
+            }
+
             if (launchers != null && launchers.Count > 0 && IsDormant(records, now))
             {
                 Array.Clear(this._assigned, 0, Keys);
@@ -142,7 +172,9 @@ namespace AgentPad.Core
             {
                 for (var i = 0; i < capacity; i++)
                 {
-                    tiles[i] = this._assigned[i] == null ? Tile.Empty : new Tile { Kind = TileKind.Agent, Agent = byKey[this._assigned[i]] };
+                    tiles[i] = this._assigned[i] == null
+                        ? Tile.Empty
+                        : new Tile { Kind = TileKind.Agent, Agent = byKey[this._assigned[i]], Selected = i == selectedIndex };
                 }
             }
             else
@@ -150,7 +182,9 @@ namespace AgentPad.Core
                 var slice = this._hidden.Skip((this._page - 1) * capacity).Take(capacity).ToList();
                 for (var i = 0; i < capacity; i++)
                 {
-                    tiles[i] = i < slice.Count ? new Tile { Kind = TileKind.Agent, Agent = slice[i] } : Tile.Empty;
+                    tiles[i] = i < slice.Count
+                        ? new Tile { Kind = TileKind.Agent, Agent = slice[i], Selected = i == selectedIndex }
+                        : Tile.Empty;
                 }
             }
 

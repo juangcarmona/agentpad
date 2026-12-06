@@ -1,24 +1,30 @@
 # AGENTS.md
 
 This file serves two audiences:
-1. **Agents running on a machine with AgentPad installed** (how to report your status to the user's keypad).
+1. **Agents running on a machine with AgentPad installed** (how to ask questions on the keypad, read Dialpad steering, and report status via MCP or CLI).
 2. **Agents contributing to the AgentPad repository** (architecture, invariants, build, and test commands).
 
 ---
 
-## 1. Reporting Your Status to AgentPad
+## 1. Using AgentPad from an AI Agent (MCP & CLI)
 
-If `agentpad` is on `PATH` (or in `~/.agentboard/bin/agentpad`), report task lifecycle events so the user can monitor progress and answer prompts from their Logitech MX Creative Keypad. Every call is fast, silent, and non-blocking; if `agentpad` is not installed, ignore and continue.
+### Via MCP (`agentpad mcp`)
+If the `agentpad` MCP server is connected, prefer its structured hardware tools:
+- **`agentpad_get_steering`** — Call before starting non-trivial tasks to respect the user's physical MX Creative Dialpad settings (`mode`: `plan` | `careful` | `standard` | `autopilot`; `effort`: `fast` | `balanced` | `deep` | `max`).
+- **`agentpad_ask`** — When presenting 2–7 discrete choices, send `question`, `options`, and optional `recommended` (0-based index) so the user can answer with a single tap on their keypad. If the response has `cancelled: true` (`reason: "terminal"`), ask in chat and wait for typed input.
+- **`agentpad_confirm`** — Use for 1-tap `Approve` / `Reject` gates.
+- **`agentpad_status`** — Report `working` (with optional `progress: 0..100`), `wait`, `done`, `error`, or `end` (pass `parent_id` and `role` for sub-agents).
+
+### Via CLI (`agentpad`)
+If `agentpad` is on `PATH` (or `~/.agentboard/bin/agentpad`):
 
 ```bash
-agentpad working "<short task>" --tool <your-tool-name>
-agentpad wait "<short approval question>" --tool <your-tool-name>
-agentpad done "<one-line summary>" --tool <your-tool-name>
-agentpad error "<short failure reason>" --tool <your-tool-name>
-agentpad run --tool <your-tool-name> -- <long-command>
+agentpad mode                                                              # read {"mode":...,"effort":...}
+agentpad working "migrating schema" --progress 45 --tool cursor
+CHOICE=$(agentpad ask "Cache backend?" "Redis" "In-Memory" --recommended 0)
+agentpad confirm "Run production migration?"
+agentpad done "migration complete, tests green" --tool cursor
 ```
-
-For parallel sub-agents, pass `--parent <parent-session-id> --id <unique-sub-id> --role <role-name>` on `working` and `done`. Note: Claude Code, Codex CLI, Antigravity CLI (`agy`), and Gemini CLI already report automatically when installed via `scripts/install.sh` or `scripts/install.ps1`.
 
 ---
 
@@ -28,42 +34,25 @@ For parallel sub-agents, pass `--parent <parent-session-id> --id <unique-sub-id>
 
 - `src/AgentPad.Core/` — **Pure .NET 10 library with zero external or native dependencies.**
   - `Canvas.cs` — Signed-distance-field (SDF) anti-aliased rasterizer + minimal CRC32/ZLib PNG encoder.
-  - `KeyFace.cs` & `Whimsy.cs` — Stateless key renderer (`KeyFace.Render`), campfire heat math, chibi cat animations, and full-pad 9-key Giant Cat show.
-  - `Shows.cs` — Cross-key `Choreographer` and `ShowRenderer` (`GiantCat`, `CatParade`, `ShootingStar`, `Confetti`).
+  - `KeyFace.cs` & `Whimsy.cs` — Stateless key renderer (`KeyFace.Render`), progress bars, interactive Question Deck cards (`QuestionHeader`, `QuestionOption` with `REC`, `QuestionTerminal`), Dialpad selection halo, campfire, chibi cat, and 9-key Giant Cat show.
+  - `Interactive.cs` — `QuestionPrompt`, `PromptStore` (`~/.agentboard/questions` → `~/.agentboard/answers`), and `SteeringStore` (`~/.agentboard/mode.json`).
   - `Launchpad.cs` — Idle-state 9-key Launchpad catalog, custom vector icons, and macOS/Windows app & terminal launching.
-  - `Board.cs` & `SlotStore.cs` — Sticky 9-key slot assignment, urgency preemption, overflow paging, dead-PID cleanup, and TTL expiration.
-  - `AgentHub.cs` — FileSystemWatcher + 1 Hz refresh (with dirty-signature diffing so idle keys push zero USB frames) + animation clock.
-  - `TerminalFocus.cs` — Focuses `iTerm2`/`Terminal.app` tabs by TTY on macOS (`osascript` via `argv`) and terminal/IDE windows by PID ancestry on Windows (Win32 `EnumWindows` + `SetForegroundWindow`).
-- `src/AgentPadPlugin/` — Thin Logi Actions SDK (`Loupedeck`) wrapper. Compiles `AgentPad.Core` sources directly into one `AgentPadPlugin.dll`. Uses local `PluginApi.dll` when Logi Options+ is installed, `LogiPluginApi` from NuGet in CI, or `tools/PluginApiStub` when `-p:StubPluginApi=true`.
-- `hooks/` — `agent-status` + `agentpad` (macOS/Linux `bash` + `jq`) and `agent-status.ps1` + `agentpad.ps1` + `agentpad.cmd` (Windows PowerShell, zero external dependencies).
-- `scripts/` — `install.sh` (macOS), `install.ps1` (Windows), `pack.sh` (release bundler), `demo.sh`.
+  - `Board.cs`, `SlotStore.cs` & `AgentHub.cs` — Sticky 9-key assignment, prompt deck override, Dialpad scrub/confirm, dirty-signature diffing (zero idle USB redraws), and animation clock.
+  - `TerminalFocus.cs` — Focuses `iTerm2`/`Terminal.app` tabs on macOS and terminal/IDE windows by PID ancestry on Windows.
+- `src/AgentPadPlugin/` — Logi Actions SDK (`Loupedeck`) plugin: 9 slot keys (`AgentSlotCommand`), Dialpad rotary adjustments (`AgentScrubDial`, `AgentSteeringDial`), Dialpad tactile buttons (`DialpadButtonCommand`), utility keys, and standalone launchers.
+- `hooks/` — `agentpad-mcp.py` (stdlib Python 3 stdio MCP server), `agent-status` + `agentpad` (POSIX), and `agent-status.ps1` + `agentpad.ps1` + `agentpad.cmd` (Windows PowerShell).
 
 ### Non-Negotiable Engineering Invariants
 
-1. **Hooks must never break an agent:** `agent-status` and `agent-status.ps1` must print **nothing** to stdout (some CLIs parse hook stdout), never block, write slot files atomically under a per-key lock/mutex, and **always exit `0`**.
-2. **Zero command/script injection:** Never interpolate untrusted strings (`tty`, `cwd`, `project`, `detail`) into AppleScript, `sh -c`, or PowerShell source strings. Always pass arguments via `ProcessStartInfo.ArgumentList` / `osascript` `argv` or strict single-quoted literal escaping.
-3. **Zero idle USB chatter:** `AgentHub.Refresh()` must only emit `KeyChanged` for keys whose visual signature actually changed.
-4. **Keep `AgentPad.Core` dependency-free:** Do not add NuGet packages to `AgentPad.Core`; single-DLL deployment keeps `.lplug4` tiny and cross-platform.
+1. **Hooks must never break an agent:** `agent-status` / `agent-status.ps1` must print **nothing** to stdout, never block, lock per-key writes atomically, and **always exit `0`**.
+2. **Zero command/script injection:** Never interpolate untrusted strings into AppleScript, shell, or PowerShell code; pass via `ArgumentList` / `argv` or strict literal quoting.
+3. **Zero idle USB chatter:** `AgentHub.Refresh()` only emits `KeyChanged` when a tile's display signature changes.
+4. **Keep `AgentPad.Core` & `agentpad-mcp.py` dependency-free:** No third-party NuGet or PyPI runtime dependencies.
 
 ### Build & Verification Commands
 
-Run all three checks before committing:
-
 ```bash
-# 1. C# unit, renderer, launchpad & adversarial tests (26 tests)
-dotnet run --project tests/AgentPad.Tests
-
-# 2. Shell hook, CLI & injection-safety tests (40 tests)
-bash tests/hooks-test.sh
-
-# 3. Plugin Release compile check (works without Logi Options+ installed)
+dotnet run --project tests/AgentPad.Tests     # 28 C# unit & adversarial tests
+bash tests/hooks-test.sh                      # 44 hook, CLI, ask & MCP tests
 dotnet build -c Release -p:StubPluginApi=true src/AgentPadPlugin/AgentPadPlugin.csproj
-```
-
-To regenerate documentation GIFs/PNGs (`docs/*.gif`, `docs/launchpad.png`):
-
-```bash
-dotnet run --project tests/AgentPad.Tests -- preview /tmp/agentpad-frames
-python3 tools/preview.py /tmp/agentpad-frames docs/
-rm -f docs/contact-sheet.png
 ```

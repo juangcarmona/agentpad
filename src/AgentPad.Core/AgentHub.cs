@@ -9,13 +9,16 @@ namespace AgentPad.Core
     using System.Threading.Tasks;
 
     /// <summary>
-    /// Owns the live state: watches the status folder, keeps the board and choreographer up to
-    /// date, runs the animation clock, and tells keys when to redraw. One per plugin.
+    /// Owns the live state: watches the status and question folders, keeps the board, prompt deck,
+    /// steering mode and choreographer up to date, runs the animation clock, and tells keys &amp; dials
+    /// when to update.
     /// </summary>
     public sealed class AgentHub : IDisposable
     {
         private readonly Object _gate = new();
         private readonly SlotStore _store;
+        private readonly PromptStore _prompts;
+        private readonly SteeringStore _steering;
         private readonly Board _board = new();
         private readonly Choreographer _choreographer = new();
         private readonly Boolean[] _animated = new Boolean[Board.Keys];
@@ -25,15 +28,24 @@ namespace AgentPad.Core
         private Timer _refreshTimer;
         private Timer _animTimer;
         private FileSystemWatcher _watcher;
+        private FileSystemWatcher _promptWatcher;
         private Int32 _pendingRefresh;
         private Int32 _inRefresh;
         private Int32 _inAnimTick;
         private Int32 _waitingCursor;
+        private String _activeQuestionId;
+        private Int32 _selectedOption = -1;
+        private Int32 _selectedKey = -1;
+        private Double _selectedUntil;
+        private Int64 _scrubFocusSeq;
 
-        public AgentHub(SlotStore store = null, Func<Double> clock = null)
+        public AgentHub(SlotStore store = null, Func<Double> clock = null, PromptStore prompts = null, SteeringStore steering = null)
         {
             this._store = store ?? new SlotStore(SlotStore.DefaultDir);
+            var rootDir = Path.GetDirectoryName(this._store.Directory);
             this._clock = clock ?? (() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0);
+            this._prompts = prompts ?? new PromptStore(rootDir, () => (Int64)this._clock());
+            this._steering = steering ?? new SteeringStore(rootDir);
             this.Settings = PadSettings.Load();
             this._launchers = this.Settings.Launchpad ? Launchpad.Resolve(this.Settings.Launchers) : null;
         }
@@ -44,14 +56,32 @@ namespace AgentPad.Core
         /// <summary>Raised when the number of agents waiting on you changes.</summary>
         public event Action WaitingChanged;
 
+        /// <summary>Raised when steering mode / effort or dial state changes.</summary>
+        public event Action SteeringChanged;
+
         public PadSettings Settings { get; }
 
         public Int32 WaitingCount { get; private set; }
+
+        public SteeringState CurrentSteering => this._steering.Load();
+
+        public Boolean HasActiveQuestion
+        {
+            get
+            {
+                lock (this._gate)
+                {
+                    return this._activeQuestionId != null;
+                }
+            }
+        }
 
         public void Start()
         {
             this.Stop();
             Directory.CreateDirectory(this._store.Directory);
+            Directory.CreateDirectory(this._prompts.QuestionsDir);
+            Directory.CreateDirectory(this._prompts.AnswersDir);
             lock (this._gate)
             {
                 Array.Clear(this._signatures, 0, Board.Keys);
@@ -59,24 +89,43 @@ namespace AgentPad.Core
 
             this.Refresh();
             this._refreshTimer = new Timer(_ => this.RefreshTimerTick(), null, 1000, 1000);
+            this.StartAnimTimer();
+
+            this._watcher = TryWatch(this._store.Directory);
+            this._promptWatcher = TryWatch(this._prompts.QuestionsDir);
+        }
+
+        private void StartAnimTimer()
+        {
+            this._animTimer?.Dispose();
+            if (!this.Settings.Animations)
+            {
+                this._animTimer = null;
+                return;
+            }
+
             var period = (Int32)Math.Round(1000.0 / Math.Clamp(this.Settings.Fps, 2, 30));
             this._animTimer = new Timer(_ => this.AnimationTick(), null, period, period);
+        }
 
+        private FileSystemWatcher TryWatch(String dir)
+        {
             try
             {
-                this._watcher = new FileSystemWatcher(this._store.Directory, "*.json")
+                var w = new FileSystemWatcher(dir, "*.json")
                 {
                     NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite,
                     EnableRaisingEvents = true,
                 };
-                this._watcher.Changed += (_, _) => this.RefreshSoon();
-                this._watcher.Created += (_, _) => this.RefreshSoon();
-                this._watcher.Deleted += (_, _) => this.RefreshSoon();
-                this._watcher.Renamed += (_, _) => this.RefreshSoon();
+                w.Changed += (_, _) => this.RefreshSoon();
+                w.Created += (_, _) => this.RefreshSoon();
+                w.Deleted += (_, _) => this.RefreshSoon();
+                w.Renamed += (_, _) => this.RefreshSoon();
+                return w;
             }
             catch (Exception)
             {
-                // The 1 s poll still keeps the pad current.
+                return null;
             }
         }
 
@@ -88,6 +137,8 @@ namespace AgentPad.Core
             this._animTimer = null;
             this._watcher?.Dispose();
             this._watcher = null;
+            this._promptWatcher?.Dispose();
+            this._promptWatcher = null;
         }
 
         public void Dispose() => this.Stop();
@@ -119,13 +170,36 @@ namespace AgentPad.Core
             {
                 var now = this._clock();
                 var records = this._store.Load();
-                this._board.Update(records, (Int64)now, this._launchers);
-                if (this.Settings.Shows)
+                var questions = this._prompts.Load();
+                var activeQ = questions.FirstOrDefault();
+
+                if (activeQ != null)
+                {
+                    if (!String.Equals(this._activeQuestionId, activeQ.Id, StringComparison.Ordinal))
+                    {
+                        this._activeQuestionId = activeQ.Id;
+                        this._selectedOption = activeQ.RecommendedIndex;
+                    }
+                    else
+                    {
+                        this._selectedOption = Math.Clamp(this._selectedOption, 0, Math.Max(0, activeQ.Options.Count - 1));
+                    }
+                }
+                else
+                {
+                    this._activeQuestionId = null;
+                    this._selectedOption = -1;
+                }
+
+                var selKey = activeQ != null ? this._selectedOption : (now < this._selectedUntil ? this._selectedKey : -1);
+                this._board.Update(records, (Int64)now, this._launchers, activeQ, selKey);
+
+                if (this.Settings.Shows && activeQ == null)
                 {
                     this._choreographer.Update(this._board.Tiles, now);
                 }
 
-                var showActive = this._choreographer.Current?.IsActive(now) == true;
+                var showActive = activeQ == null && this._choreographer.Current?.IsActive(now) == true;
                 for (var i = 0; i < Board.Keys; i++)
                 {
                     var sig = SignatureOf(this._board.Tiles[i], now, showActive);
@@ -136,7 +210,7 @@ namespace AgentPad.Core
                     }
                 }
 
-                waiting = records.Count(r => r.State == AgentState.NeedsYou);
+                waiting = records.Count(r => r.State == AgentState.NeedsYou) + questions.Count;
             }
 
             if (waiting != this.WaitingCount)
@@ -154,7 +228,6 @@ namespace AgentPad.Core
             }
         }
 
-        /// <summary>Compact display fingerprint so idle/launchpad keys don't push redundant USB frames every second.</summary>
         private static String SignatureOf(Tile tile, Double now, Boolean showActive)
         {
             if (showActive)
@@ -166,6 +239,12 @@ namespace AgentPad.Core
             {
                 case TileKind.Launcher:
                     return "L:" + tile.Launcher.Id;
+                case TileKind.QuestionHeader:
+                    return $"QH:{tile.Question.Id}:{(Int64)now}";
+                case TileKind.QuestionOption:
+                    return $"QO:{tile.Question.Id}:{tile.OptionIndex}:{tile.Selected}";
+                case TileKind.QuestionTerminal:
+                    return $"QT:{tile.Question.Id}";
                 case TileKind.Overflow:
                 {
                     var waiting = tile.Hidden.Any(r => r.State == AgentState.NeedsYou);
@@ -181,7 +260,7 @@ namespace AgentPad.Core
                     var fast = a.State == AgentState.Running || a.State == AgentState.NeedsYou || a.State == AgentState.Error
                                || (a.State == AgentState.Done && inState < 2.0);
                     var bucket = fast ? (Int64)now : (Int64)(inState / 15.0);
-                    return $"A:{a.Key}:{(Int32)a.State}:{a.Tool}:{a.Title}:{a.Detail}:{a.Event}:{a.Beats.Count}:{bucket}";
+                    return $"A:{a.Key}:{(Int32)a.State}:{a.Tool}:{a.Title}:{a.Detail}:{a.Event}:{a.Progress}:{a.Beats.Count}:{tile.Selected}:{bucket}";
                 }
 
                 default:
@@ -191,7 +270,6 @@ namespace AgentPad.Core
 
         private void RefreshSoon()
         {
-            // Hooks fire in bursts (one file per event); coalesce into one refresh.
             if (Interlocked.Exchange(ref this._pendingRefresh, 1) == 1)
             {
                 return;
@@ -216,7 +294,7 @@ namespace AgentPad.Core
                 Boolean showOn;
                 lock (this._gate)
                 {
-                    showOn = this._choreographer.Current?.IsActive(this._clock()) == true;
+                    showOn = this._activeQuestionId == null && this._choreographer.Current?.IsActive(this._clock()) == true;
                 }
 
                 for (var i = 0; i < Board.Keys; i++)
@@ -243,7 +321,7 @@ namespace AgentPad.Core
             {
                 now = this._clock();
                 tile = this._board.Tiles[key];
-                show = this._choreographer.Current;
+                show = this._activeQuestionId == null ? this._choreographer.Current : null;
             }
 
             var frame = KeyFace.Render(tile, width, height, now, show, key);
@@ -251,9 +329,8 @@ namespace AgentPad.Core
             return frame;
         }
 
-        // ── actions ─────────────────────────────────────────────────────────────
+        // ── Keypad & Dialpad actions ────────────────────────────────────────────
 
-        /// <summary>A slot key was pressed: jump to that agent's terminal, page through overflow, or trigger a launcher.</summary>
         public void Press(Int32 key)
         {
             Tile tile;
@@ -266,25 +343,219 @@ namespace AgentPad.Core
                 }
             }
 
-            if (tile.Kind == TileKind.Overflow)
+            switch (tile.Kind)
             {
-                this.Refresh();
-            }
-            else if (tile.Kind == TileKind.Agent)
-            {
-                Focus(tile.Agent);
-            }
-            else if (tile.Kind == TileKind.Launcher)
-            {
-                var spec = tile.Launcher;
-                var cwd = this.Settings.LaunchpadCwd;
-                Task.Run(() => Launchpad.Launch(spec, cwd));
+                case TileKind.Overflow:
+                    this.Refresh();
+                    break;
+                case TileKind.Agent:
+                    Focus(tile.Agent);
+                    break;
+                case TileKind.Launcher:
+                {
+                    var spec = tile.Launcher;
+                    var cwd = this.Settings.LaunchpadCwd;
+                    Task.Run(() => Launchpad.Launch(spec, cwd));
+                    break;
+                }
+
+                case TileKind.QuestionHeader:
+                    FocusPrompt(tile.Question);
+                    break;
+                case TileKind.QuestionOption:
+                    this._prompts.Answer(tile.Question, tile.OptionIndex, "keypad");
+                    this.Refresh();
+                    break;
+                case TileKind.QuestionTerminal:
+                    this._prompts.Answer(tile.Question, -1, "keypad");
+                    this.Refresh();
+                    FocusPrompt(tile.Question);
+                    break;
             }
         }
 
-        /// <summary>Jump to the next agent waiting on you, longest wait first; each press moves on.</summary>
+        /// <summary>
+        /// MX Creative Dialpad rotary scrub: highlights options A..G when a question is active,
+        /// or scrubs through active agents on the board and switches to their terminal tab.
+        /// </summary>
+        public String Scrub(Int32 ticks)
+        {
+            if (ticks == 0)
+            {
+                return "";
+            }
+
+            var step = ticks > 0 ? 1 : -1;
+            AgentRecord toFocus = null;
+            String label = "";
+
+            lock (this._gate)
+            {
+                var qTile = this._board.Tiles[0];
+                if (qTile.Kind == TileKind.QuestionHeader && qTile.Question != null)
+                {
+                    var count = qTile.Question.Options.Count;
+                    if (count > 0)
+                    {
+                        var cur = this._selectedOption < 0 ? qTile.Question.RecommendedIndex : this._selectedOption;
+                        this._selectedOption = (((cur + step) % count) + count) % count;
+                        label = ((Char)('A' + this._selectedOption)) + ": " + qTile.Question.Options[this._selectedOption].Label;
+                    }
+                }
+                else
+                {
+                    var agentKeys = Enumerable.Range(0, Board.Keys).Where(i => this._board.Tiles[i].Kind == TileKind.Agent).ToList();
+                    if (agentKeys.Count > 0)
+                    {
+                        var pos = agentKeys.IndexOf(this._selectedKey);
+                        var nextPos = pos < 0 ? (step > 0 ? 0 : agentKeys.Count - 1) : (((pos + step) % agentKeys.Count) + agentKeys.Count) % agentKeys.Count;
+                        this._selectedKey = agentKeys[nextPos];
+                        this._selectedUntil = this._clock() + 5.0;
+                        toFocus = this._board.Tiles[this._selectedKey].Agent;
+                        label = toFocus.Title;
+                    }
+                }
+            }
+
+            this.Refresh();
+            this.SteeringChanged?.Invoke();
+
+            if (toFocus != null)
+            {
+                var seq = Interlocked.Increment(ref this._scrubFocusSeq);
+                var target = toFocus;
+                Task.Delay(130).ContinueWith(_ =>
+                {
+                    if (Interlocked.Read(ref this._scrubFocusSeq) == seq)
+                    {
+                        Focus(target);
+                    }
+                });
+            }
+
+            return label;
+        }
+
+        /// <summary>Confirms the dial-highlighted choice on an active question, or focuses the selected / waiting agent.</summary>
+        public Boolean ConfirmSelection()
+        {
+            QuestionPrompt q = null;
+            Int32 opt = -1;
+            AgentRecord selectedAgent = null;
+
+            lock (this._gate)
+            {
+                if (this._board.Tiles[0].Kind == TileKind.QuestionHeader)
+                {
+                    q = this._board.Tiles[0].Question;
+                    opt = this._selectedOption < 0 ? q.RecommendedIndex : this._selectedOption;
+                }
+                else if (this._selectedKey >= 0 && this._selectedKey < Board.Keys && this._board.Tiles[this._selectedKey].Kind == TileKind.Agent)
+                {
+                    selectedAgent = this._board.Tiles[this._selectedKey].Agent;
+                }
+            }
+
+            if (q != null)
+            {
+                this._prompts.Answer(q, opt, "dialpad");
+                this.Refresh();
+                return true;
+            }
+
+            if (selectedAgent != null)
+            {
+                Focus(selectedAgent);
+                return true;
+            }
+
+            return this.FocusNextWaiting();
+        }
+
+        /// <summary>One-press Dialpad/Keypad action: accepts the ★ Recommended answer if a question is up, else jumps to next waiting agent.</summary>
+        public Boolean AcceptRecommended()
+        {
+            QuestionPrompt q = null;
+            lock (this._gate)
+            {
+                if (this._board.Tiles[0].Kind == TileKind.QuestionHeader)
+                {
+                    q = this._board.Tiles[0].Question;
+                }
+            }
+
+            if (q != null)
+            {
+                this._prompts.Answer(q, q.RecommendedIndex, "recommended_key");
+                this.Refresh();
+                return true;
+            }
+
+            return this.FocusNextWaiting();
+        }
+
+        public SteeringState StepMode(Int32 delta)
+        {
+            var st = this._steering.StepMode(delta);
+            this.SteeringChanged?.Invoke();
+            return st;
+        }
+
+        public SteeringState StepEffort(Int32 delta)
+        {
+            var st = this._steering.StepEffort(delta);
+            this.SteeringChanged?.Invoke();
+            return st;
+        }
+
+        /// <summary>Live calm/motion dimmer roller for the keypad (0 = calm static, 6, 12, 20, 30 fps).</summary>
+        public String StepCalmFps(Int32 delta)
+        {
+            Int32[] steps = { 0, 6, 12, 20, 30 };
+            var cur = !this.Settings.Animations ? 0 : this.Settings.Fps;
+            var idx = 0;
+            for (var i = 0; i < steps.Length; i++)
+            {
+                if (Math.Abs(steps[i] - cur) <= Math.Abs(steps[idx] - cur))
+                {
+                    idx = i;
+                }
+            }
+
+            idx = Math.Clamp(idx + (delta > 0 ? 1 : -1), 0, steps.Length - 1);
+            if (steps[idx] == 0)
+            {
+                this.Settings.Animations = false;
+            }
+            else
+            {
+                this.Settings.Animations = true;
+                this.Settings.Fps = steps[idx];
+            }
+
+            this.StartAnimTimer();
+            this.Refresh();
+            this.SteeringChanged?.Invoke();
+            return steps[idx] == 0 ? "calm" : steps[idx] + " fps";
+        }
+
         public Boolean FocusNextWaiting()
         {
+            QuestionPrompt q = null;
+            lock (this._gate)
+            {
+                if (this._board.Tiles[0].Kind == TileKind.QuestionHeader)
+                {
+                    q = this._board.Tiles[0].Question;
+                }
+            }
+
+            if (q != null)
+            {
+                FocusPrompt(q);
+                return true;
+            }
+
             List<AgentRecord> waiting;
             lock (this._gate)
             {
@@ -301,7 +572,6 @@ namespace AgentPad.Core
             return true;
         }
 
-        /// <summary>Removes finished, stopped and idle agents off the pad (active sessions come back on their next event).</summary>
         public Int32 ClearFinished()
         {
             var n = 0;
@@ -335,9 +605,20 @@ namespace AgentPad.Core
             var pid = a.Pid;
             Task.Run(() => TerminalFocus.Focus(tty, pid));
         }
+
+        private static void FocusPrompt(QuestionPrompt q)
+        {
+            if (q == null)
+            {
+                return;
+            }
+
+            var tty = q.Tty;
+            var pid = q.Pid;
+            Task.Run(() => TerminalFocus.Focus(tty, pid));
+        }
     }
 
-    /// <summary>Optional ~/.agentboard/config.json: { "fps": 10, "animations": true, "shows": true, "launchpad": true, "launchpadCwd": "~/projects" }.</summary>
     public sealed class PadSettings
     {
         public Int32 Fps { get; set; } = 10;

@@ -2,21 +2,24 @@
 # AgentPad installer: installs the hook script and wires it into every agent CLI it finds.
 #
 #   bash scripts/install.sh              install / update hooks (and open AgentPad.lplug4 if bundled)
+#   bash scripts/install.sh --with-mcp   also register the AgentPad MCP server in Claude/Cursor/Antigravity
 #   bash scripts/install.sh --hooks-only install / update hooks only
 #   bash scripts/install.sh --dry-run    show what would change, change nothing
-#   bash scripts/install.sh --uninstall  remove AgentPad's hooks (leaves your other hooks alone)
+#   bash scripts/install.sh --uninstall  remove AgentPad's hooks & MCP entry (leaves your others alone)
 #
 # Each config file is backed up to <file>.agentpad.bak before it's changed.
 set -euo pipefail
 
 MODE=install
 HOOKS_ONLY=false
+WITH_MCP=false
 for a in "$@"; do
   case "$a" in
     --dry-run) MODE=dry ;;
     --uninstall) MODE=uninstall ;;
     --hooks-only) HOOKS_ONLY=true ;;
-    -h|--help) sed -n 2,10p "$0"; exit 0 ;;
+    --with-mcp) WITH_MCP=true ;;
+    -h|--help) sed -n 2,11p "$0"; exit 0 ;;
     *) echo "unknown option: $a" >&2; exit 2 ;;
   esac
 done
@@ -75,17 +78,18 @@ remove_hooks() {
     else . end'
 }
 
-# ── 1. hook script ────────────────────────────────────────────────────────────
-say "Hook script"
+# ── 1. hook script, CLI & MCP server ──────────────────────────────────────────
+say "Hook script & CLI"
 if [ "$MODE" = install ]; then
-  mkdir -p "$(dirname "$BIN")" "$HOME/.agentboard/slots"
+  mkdir -p "$(dirname "$BIN")" "$HOME/.agentboard/slots" "$HOME/.agentboard/questions" "$HOME/.agentboard/answers"
   chmod 700 "$HOME/.agentboard"
   install -m 755 "$HERE/hooks/agent-status" "$BIN"
   install -m 755 "$HERE/hooks/agentpad" "$(dirname "$BIN")/agentpad"
+  install -m 755 "$HERE/hooks/agentpad-mcp.py" "$(dirname "$BIN")/agentpad-mcp.py"
   say "  installed  $BIN"
-  say "  installed  $(dirname "$BIN")/agentpad   (the CLI any agent or script can call)"
+  say "  installed  $(dirname "$BIN")/agentpad   (CLI + MCP server: 'agentpad mcp')"
 elif [ "$MODE" = dry ]; then
-  say "  would install $BIN and $(dirname "$BIN")/agentpad"
+  say "  would install $BIN, $(dirname "$BIN")/agentpad, and $(dirname "$BIN")/agentpad-mcp.py"
 fi
 
 # ── 2. Claude Code ────────────────────────────────────────────────────────────
@@ -143,6 +147,25 @@ if [ -f "$HOME/.gemini/settings.json" ] || command -v gemini >/dev/null; then
   if [ "$MODE" = uninstall ]; then write "$f" "$(remove_hooks "$j")"
   else write "$f" "$(merge_hooks "$j" gemini 5000 true \
       SessionStart:* BeforeAgent:* BeforeTool:* AfterAgent:* Notification:* SessionEnd:*)"; fi
+fi
+
+# ── 6. Opt-in MCP registration (--with-mcp, or cleaned up on --uninstall) ─────
+if [ "$WITH_MCP" = true ] || [ "$MODE" = uninstall ]; then
+  AP_CMD="$(dirname "$BIN")/agentpad"
+  for mcp_file in "$HOME/.claude.json" "$HOME/.cursor/mcp.json" "$HOME/.gemini/antigravity/mcp_config.json"; do
+    if [ "$MODE" = uninstall ]; then
+      [ -f "$mcp_file" ] || continue
+      j="$(read_json "$mcp_file")"
+      if printf '%s' "$j" | jq -e '.mcpServers.agentpad' >/dev/null 2>&1; then
+        say "MCP ($mcp_file)"
+        write "$mcp_file" "$(printf '%s' "$j" | jq 'del(.mcpServers.agentpad)')"
+      fi
+    elif [ -d "$(dirname "$mcp_file")" ] || [ -f "$mcp_file" ]; then
+      say "MCP ($mcp_file)"
+      j="$(read_json "$mcp_file")"
+      write "$mcp_file" "$(printf '%s' "$j" | jq --arg cmd "$AP_CMD" '.mcpServers = ((.mcpServers // {}) + { agentpad: { command: $cmd, args: ["mcp"] } })')"
+    fi
+  done
 fi
 
 say ""

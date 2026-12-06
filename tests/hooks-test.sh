@@ -99,6 +99,38 @@ LIST="$("$AP" list)"
 echo "$LIST" | grep -q "explorer" && echo "$LIST" | grep -q "nightly build" && { pass=$((pass+1)); echo "  ok   list shows agents and sub-agents"; } || { fail=$((fail+1)); echo "  FAIL list:"; echo "$LIST"; }
 "$AP" end --tool cursor
 gone "end removes the agent and its sub-agents" cursor-myrepo--scan1
+
+"$AP" working "indexing 320 files" --tool claude --progress 65
+check "progress bar saved on slot" claude-myrepo '.progress==65 and .state=="running"'
+
+MODE_JSON="$("$AP" mode careful --effort deep)"
+echo "$MODE_JSON" | jq -e '.mode=="careful" and .effort=="deep"' >/dev/null && { pass=$((pass+1)); echo "  ok   mode sets autonomy & effort"; } || { fail=$((fail+1)); echo "  FAIL mode: $MODE_JSON"; }
+
+(
+  for _ in $(seq 1 40); do
+    qf="$(ls "$HOME/.agentboard/questions"/q-*.json 2>/dev/null | head -n 1 || true)"
+    if [ -n "$qf" ]; then
+      qid="$(jq -r .id "$qf")"
+      mkdir -p "$HOME/.agentboard/answers"
+      printf '{"id":"%s","selected_index":0,"selected_option":"Postgres","recommended":true,"cancelled":false,"via":"keypad"}' "$qid" > "$HOME/.agentboard/answers/$qid.json"
+      exit 0
+    fi
+    sleep 0.05
+  done
+) &
+ANS="$("$AP" ask "Database?" "Postgres" "SQLite" "MySQL" --recommended 0 --timeout 5)"
+[ "$ANS" = "Postgres" ] && { pass=$((pass+1)); echo "  ok   agentpad ask round-trips keypad answer"; } || { fail=$((fail+1)); echo "  FAIL ask: $ANS"; }
+
+echo "MCP Server"
+MCP_OUT="$(printf '%s\n%s\n%s\n' \
+  '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05"}}' \
+  '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' \
+  '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"agentpad_get_steering","arguments":{}}}' \
+  | "$AP" mcp)"
+echo "$MCP_OUT" | grep -q '"agentpad_ask"' && echo "$MCP_OUT" | grep -q 'careful' \
+  && { pass=$((pass+1)); echo "  ok   MCP stdio initialize, tools/list, and agentpad_get_steering"; } \
+  || { fail=$((fail+1)); echo "  FAIL MCP output: $MCP_OUT"; }
+
 cd "$HERE"
 
 echo "Robustness"

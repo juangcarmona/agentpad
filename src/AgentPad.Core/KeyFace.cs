@@ -92,9 +92,23 @@ namespace AgentPad.Core
                 case TileKind.Launcher:
                     Launchpad.DrawTile(c, texts, tile.Launcher, s);
                     break;
+                case TileKind.QuestionHeader:
+                    animated = DrawQuestionHeader(c, texts, tile.Question, s, nowSeconds);
+                    break;
+                case TileKind.QuestionOption:
+                    DrawQuestionOption(c, texts, tile.Question, tile.OptionIndex, tile.Selected, s);
+                    break;
+                case TileKind.QuestionTerminal:
+                    DrawQuestionTerminal(c, texts, s);
+                    break;
                 default:
                     c.StrokeRoundRect(2 * s, 2 * s, width - (4 * s), height - (4 * s), 10 * s, 1.2 * s, Theme.Dim.WithAlpha(0.6));
                     break;
+            }
+
+            if (tile.Selected && tile.Kind == TileKind.Agent)
+            {
+                DrawDialHalo(c, s, Rgba.Hex("#79C0FF"));
             }
 
             return new KeyFrame { Png = c.ToPng(), Texts = texts, Animated = animated };
@@ -247,8 +261,18 @@ namespace AgentPad.Core
                 {
                     // Campfire: the flames grow with each tool call and die to embers when nothing happens.
                     // A low fire on a running agent = probably stuck.
-                    Whimsy.Campfire(c, 36, 101, s, now, Whimsy.Heat(a.Beats, now), a.Beats);
-                    texts.Add(new TextOp(Clock(inState), (Int32)(W - (48 * s)), (Int32)(88 * s), (Int32)(42 * s), (Int32)(16 * s), Rgba.Hex("#BBBBBB"), Font(11, s)));
+                    var fireY = a.Progress >= 0 ? 96 : 101;
+                    Whimsy.Campfire(c, 36, fireY, s, now, Whimsy.Heat(a.Beats, now), a.Beats);
+                    var clockText = a.Progress >= 0 ? $"{a.Progress}%" : Clock(inState);
+                    texts.Add(new TextOp(clockText, (Int32)(W - (48 * s)), (Int32)((a.Progress >= 0 ? 83 : 88) * s), (Int32)(42 * s), (Int32)(16 * s), Rgba.Hex("#BBBBBB"), Font(11, s)));
+                    if (a.Progress >= 0)
+                    {
+                        var pw = W - (20 * s);
+                        c.FillRoundRect(10 * s, 104 * s, pw, 4 * s, 2 * s, Rgba.Hex("#1F242D"));
+                        var fillW = Math.Max(4 * s, pw * Math.Clamp(a.Progress / 100.0, 0, 1));
+                        c.FillRoundRect(10 * s, 104 * s, fillW, 4 * s, 2 * s, Theme.Running);
+                    }
+
                     break;
                 }
 
@@ -314,6 +338,135 @@ namespace AgentPad.Core
             texts.Add(new TextOp(waiting ? "one needs you" : "more agents", 0, (Int32)(88 * s), (Int32)W, (Int32)(16 * s),
                 waiting ? Theme.NeedsYou : Theme.Subtle, Font(10, s)));
             return waiting;
+        }
+
+        private static Boolean DrawQuestionHeader(Canvas c, List<TextOp> texts, QuestionPrompt q, Double s, Double now)
+        {
+            Double W = c.Width, H = c.Height;
+            var pulse = 0.5 + (0.5 * Math.Sin(now * 3.4));
+            c.FillRoundRect(2 * s, 2 * s, W - (4 * s), H - (4 * s), 10 * s, Theme.NeedsYou.WithAlpha(0.10 + (0.12 * pulse)));
+            c.StrokeRoundRect(2.5 * s, 2.5 * s, W - (5 * s), H - (5 * s), 9.5 * s, 2.6 * s, Theme.NeedsYou);
+
+            var tc = Theme.ToolColor(q.Tool);
+            c.FillCircle(16 * s, 16 * s, 8.5 * s, Rgba.Hex("#1C1C1E"));
+            c.StrokeCircle(16 * s, 16 * s, 8.5 * s, 1.5 * s, tc);
+            texts.Add(new TextOp(Theme.ToolLetter(q.Tool), (Int32)(8 * s), (Int32)(8 * s), (Int32)(16 * s), (Int32)(16 * s), Theme.Title, Font(10, s)));
+            texts.Add(new TextOp("?", (Int32)(W - (24 * s)), (Int32)(8 * s), (Int32)(18 * s), (Int32)(16 * s), Theme.NeedsYou, Font(13, s)));
+
+            var boxW = (Int32)(W - (12 * s));
+            var lines = WrapLines(q.Question.Length > 0 ? q.Question : q.Project, boxW, Font(11, s), 3);
+            for (var i = 0; i < lines.Count; i++)
+            {
+                texts.Add(new TextOp(lines[i], (Int32)(6 * s), (Int32)((32 + (i * 17)) * s), boxW, (Int32)(16 * s), Theme.Title, Font(11, s)));
+            }
+
+            texts.Add(new TextOp(Fit(q.Project, boxW, Font(10, s)), (Int32)(6 * s), (Int32)(92 * s), boxW, (Int32)(14 * s), Theme.NeedsYou, Font(10, s)));
+            return true;
+        }
+
+        private static void DrawQuestionOption(Canvas c, List<TextOp> texts, QuestionPrompt q, Int32 idx, Boolean selected, Double s)
+        {
+            Double W = c.Width, H = c.Height;
+            var opt = q.Options[idx];
+            var letter = ((Char)('A' + idx)).ToString();
+            var recCol = Rgba.Hex("#34D399");
+            var border = opt.Recommended ? recCol : Rgba.Hex("#4B5563");
+
+            c.FillRoundRect(2 * s, 2 * s, W - (4 * s), H - (4 * s), 10 * s, (opt.Recommended ? recCol : Theme.Running).WithAlpha(opt.Recommended ? 0.12 : 0.05));
+            c.StrokeRoundRect(2.5 * s, 2.5 * s, W - (5 * s), H - (5 * s), 9.5 * s, (opt.Recommended ? 2.6 : 1.8) * s, border);
+
+            // Option letter badge top-left.
+            c.FillRoundRect(8 * s, 8 * s, 22 * s, 20 * s, 6 * s, opt.Recommended ? recCol : Rgba.Hex("#252830"));
+            texts.Add(new TextOp(letter, (Int32)(8 * s), (Int32)(9 * s), (Int32)(22 * s), (Int32)(18 * s),
+                opt.Recommended ? Rgba.Hex("#072418") : Theme.Title, Font(12, s)));
+
+            if (opt.Recommended)
+            {
+                c.FillRoundRect(W - (44 * s), 9 * s, 36 * s, 16 * s, 5 * s, recCol.WithAlpha(0.22));
+                texts.Add(new TextOp("REC", (Int32)(W - (44 * s)), (Int32)(9 * s), (Int32)(36 * s), (Int32)(16 * s), recCol, Font(9, s)));
+            }
+
+            var boxW = (Int32)(W - (12 * s));
+            var lines = WrapLines(opt.Label, boxW, Font(12, s), 2);
+            for (var i = 0; i < lines.Count; i++)
+            {
+                texts.Add(new TextOp(lines[i], (Int32)(6 * s), (Int32)((38 + (i * 18)) * s), boxW, (Int32)(18 * s), Theme.Title, Font(12, s)));
+            }
+
+            if (!String.IsNullOrEmpty(opt.Detail))
+            {
+                texts.Add(new TextOp(Fit(opt.Detail, boxW, Font(10, s)), (Int32)(6 * s), (Int32)(84 * s), boxW, (Int32)(15 * s), Theme.Subtle, Font(10, s)));
+            }
+            else if (opt.Recommended)
+            {
+                texts.Add(new TextOp("recommended", (Int32)(6 * s), (Int32)(86 * s), boxW, (Int32)(14 * s), recCol, Font(10, s)));
+            }
+
+            if (selected)
+            {
+                DrawDialHalo(c, s, Rgba.Hex("#79C0FF"));
+            }
+        }
+
+        private static void DrawQuestionTerminal(Canvas c, List<TextOp> texts, Double s)
+        {
+            Double W = c.Width, H = c.Height;
+            c.StrokeRoundRect(3 * s, 3 * s, W - (6 * s), H - (6 * s), 9.5 * s, 1.6 * s, Rgba.Hex("#4B5563"));
+            texts.Add(new TextOp(">_", 0, (Int32)(24 * s), (Int32)W, (Int32)(30 * s), Theme.Title, Font(22, s)));
+            texts.Add(new TextOp("type in", 0, (Int32)(62 * s), (Int32)W, (Int32)(16 * s), Theme.Subtle, Font(10, s)));
+            texts.Add(new TextOp("terminal", 0, (Int32)(78 * s), (Int32)W, (Int32)(16 * s), Theme.Subtle, Font(10, s)));
+        }
+
+        private static void DrawDialHalo(Canvas c, Double s, Rgba col)
+        {
+            Double W = c.Width, H = c.Height;
+            c.StrokeRoundRect(1.2 * s, 1.2 * s, W - (2.4 * s), H - (2.4 * s), 10.5 * s, 2.2 * s, col);
+        }
+
+        private static List<String> WrapLines(String text, Int32 boxWidth, Int32 fontSize, Int32 maxLines)
+        {
+            text = (text ?? "").Replace('\n', ' ').Trim();
+            var maxChars = Math.Max(5, (Int32)(boxWidth / (fontSize * GlyphWidth)));
+            var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            var lines = new List<String>();
+            var cur = "";
+            foreach (var w in words)
+            {
+                var next = cur.Length == 0 ? w : cur + " " + w;
+                if (next.Length <= maxChars)
+                {
+                    cur = next;
+                }
+                else
+                {
+                    if (cur.Length > 0)
+                    {
+                        lines.Add(cur);
+                        if (lines.Count == maxLines - 1)
+                        {
+                            cur = w;
+                            continue;
+                        }
+                    }
+
+                    cur = Fit(w, boxWidth, fontSize);
+                    if (lines.Count >= maxLines)
+                    {
+                        break;
+                    }
+                }
+            }
+
+            if (cur.Length > 0 && lines.Count < maxLines)
+            {
+                lines.Add(Fit(cur, boxWidth, fontSize));
+            }
+            else if (cur.Length > 0 && lines.Count == maxLines)
+            {
+                lines[maxLines - 1] = Fit(lines[maxLines - 1] + " " + cur, boxWidth, fontSize);
+            }
+
+            return lines;
         }
 
         public static Rgba StateColor(AgentState st) => st switch

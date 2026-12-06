@@ -69,8 +69,19 @@ namespace Loupedeck
         protected void AddParameter(String name, String displayName, String groupName) { }
         protected void ActionImageChanged(String actionParameter) { }
         protected void ActionImageChanged() { }
+        protected void AdjustmentValueChanged(String actionParameter) { }
+        protected void AdjustmentValueChanged() { }
         protected virtual void RunCommand(String actionParameter) { }
         protected virtual String GetCommandDisplayName(String actionParameter, PluginImageSize imageSize) => "";
         protected virtual BitmapImage GetCommandImage(String actionParameter, PluginImageSize imageSize) => null;
+    }
+
+    public abstract class PluginDynamicAdjustment : PluginDynamicCommand
+    {
+        protected PluginDynamicAdjustment(Boolean hasReset) { }
+        protected PluginDynamicAdjustment(String displayName, String description, String groupName, Boolean hasReset) { }
+        protected virtual void ApplyAdjustment(String actionParameter, Int32 diff) { }
+        protected virtual String GetAdjustmentValue(String actionParameter) => "";
+        protected virtual BitmapImage GetAdjustmentImage(String actionParameter, PluginImageSize imageSize) => null;
     }
 }

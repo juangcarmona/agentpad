@@ -1,40 +1,77 @@
 #!/usr/bin/env bash
-# agentpad: put any agent, script or job on your AgentPad keypad.
+# agentpad: control, query, and answer coding agents from a Logitech MX Creative Keypad & Dialpad.
 #
-#   agentpad working ["what it's doing"]    running (each call also counts as activity: the fire grows)
-#   agentpad wait    ["question for you"]   needs you (amber key, sleeping cat)
-#   agentpad done    ["summary"]            finished (green key, sparkles)
-#   agentpad error   ["what went wrong"]    stopped with an error (red key)
-#   agentpad end                            remove it from the pad
-#   agentpad run [opts] -- <command...>     wrap a command: running while it runs, activity on each line
-#                                           of output, done/error from its exit code (exit code passed through)
-#   agentpad list                           show what's on the pad
-#   agentpad clear                          remove finished and idle agents
+#   agentpad working ["task"] [--progress N]  running (with optional 0-100% progress bar)
+#   agentpad wait    ["question"]             needs you (amber key, sleeping cat)
+#   agentpad done    ["summary"]              finished (green key, sparkles)
+#   agentpad error   ["reason"]               stopped with an error (red key)
+#   agentpad end                              remove it from the pad
+#   agentpad run [opts] -- <command...>       wrap a command: live activity + exit status
+#   agentpad ask "<question>" "<A>" "<B>"...  show A-G choices on the keypad & wait for press
+#                [--recommended IDX|LABEL] [--timeout SEC] [--json]
+#   agentpad confirm "<question>"             1-tap Approve (★ REC) / Reject on the keypad
+#   agentpad mode [plan|careful|standard|autopilot] [--effort fast|balanced|deep|max]
+#   agentpad list                             show active agents, questions & dialpad mode
+#   agentpad clear                            remove finished, stopped, and idle agents
+#   agentpad mcp                              start the stdio Model Context Protocol (MCP) server
+#   agentpad mcp-config                       print MCP setup snippets for Claude/Cursor/agy/Codex
 #
-# Options (or environment variables):
-#   --id ID        which agent this is (AGENTPAD_ID). Default: <tool>-<folder name>. Reuse it on every call.
-#   --tool NAME    tool name for the badge letter, e.g. cursor, aider, ci (AGENTPAD_TOOL, default "agent")
-#   --name TITLE   title on the key (AGENTPAD_NAME, default: folder name)
-#   --parent ID    show this as a sub-agent of agent ID (AGENTPAD_PARENT)
-#   --role TYPE    sub-agent title, e.g. reviewer (AGENTPAD_ROLE)
-#
-# Examples:
-#   agentpad working "refactoring auth" --tool cursor
-#   agentpad wait "OK to drop the users_old table?"
-#   agentpad run --name nightly --tool ci -- make test
-#   agentpad working "scanning repo" --parent cursor-myapp --id cursor-myapp-scan --role explorer
+# Common options (or env vars):
+#   --id ID        agent id (AGENTPAD_ID, default <tool>-<folder>)
+#   --tool NAME    badge tool name: claude, agy, codex, cursor, ci (AGENTPAD_TOOL, default "agent")
+#   --name TITLE   project title on the key (AGENTPAD_NAME, default folder name)
+#   --parent ID    parent session id when reporting a sub-agent (AGENTPAD_PARENT)
+#   --role TYPE    sub-agent role title, e.g. reviewer (AGENTPAD_ROLE)
 set -u
 
-HOOK="$(dirname "$0")/agent-status"
+HERE_BIN="$(cd "$(dirname "$0")" && pwd)"
+HOOK="$HERE_BIN/agent-status"
 [ -x "$HOOK" ] || HOOK="$HOME/.agentboard/bin/agent-status"
-SLOTS="$HOME/.agentboard/slots"
+MCP_PY="$HERE_BIN/agentpad-mcp.py"
+[ -f "$MCP_PY" ] || MCP_PY="$HOME/.agentboard/bin/agentpad-mcp.py"
+
+ROOT="${AGENTPAD_HOME:-$HOME/.agentboard}"
+SLOTS="$ROOT/slots"
+QDIR="$ROOT/questions"
+ADIR="$ROOT/answers"
+MODE_FILE="$ROOT/mode.json"
 export AGENTPAD_CLI=1
 
-usage() { sed -n 2,27p "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n 2,25p "$0" | sed 's/^# \{0,1\}//'; }
 
 CMD="${1:-}"; [ $# -gt 0 ] && shift
+
+if [ "$CMD" = "mcp" ]; then
+  exec python3 "$MCP_PY" "$@"
+fi
+
+if [ "$CMD" = "mcp-config" ]; then
+  SELF="$HERE_BIN/agentpad"
+  [ -x "$SELF" ] || SELF="agentpad"
+  cat <<EOF
+# Claude Code:
+claude mcp add agentpad -- "$SELF" mcp
+
+# Codex CLI:
+codex mcp add agentpad -- "$SELF" mcp
+
+# Cursor / Antigravity / Windsurf / Claude Desktop (mcp.json):
+{
+  "mcpServers": {
+    "agentpad": {
+      "command": "$SELF",
+      "args": ["mcp"]
+    }
+  }
+}
+EOF
+  exit 0
+fi
+
 ID="${AGENTPAD_ID:-}"; TOOL="${AGENTPAD_TOOL:-agent}"; NAME="${AGENTPAD_NAME:-}"
-PARENT="${AGENTPAD_PARENT:-}"; ROLE="${AGENTPAD_ROLE:-}"; MSG=""; RUN=()
+PARENT="${AGENTPAD_PARENT:-}"; ROLE="${AGENTPAD_ROLE:-}"; PROGRESS=""
+REC=""; TIMEOUT=300; JSON_OUT=0; EFFORT=""
+POS=(); RUN=()
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -43,24 +80,31 @@ while [ $# -gt 0 ]; do
     --name) NAME="${2:-}"; shift 2 ;;
     --parent) PARENT="${2:-}"; shift 2 ;;
     --role) ROLE="${2:-}"; shift 2 ;;
+    --progress) PROGRESS="${2:-}"; shift 2 ;;
+    --recommended|-r) REC="${2:-}"; shift 2 ;;
+    --timeout|-t) TIMEOUT="${2:-300}"; shift 2 ;;
+    --effort|-e) EFFORT="${2:-}"; shift 2 ;;
+    --json) JSON_OUT=1; shift ;;
     --) shift; RUN=("$@"); break ;;
     -h|--help) usage; exit 0 ;;
-    *) MSG="${MSG:+$MSG }$1"; shift ;;
+    *) POS+=("$1"); shift ;;
   esac
 done
 
 command -v jq >/dev/null 2>&1 || { echo "agentpad needs jq (brew install jq)" >&2; exit 1; }
+MSG="${POS[*]:-}"
 [ -n "$ID" ] || ID="$TOOL-$(basename "$PWD")"
 
-# Sub-agent: its slot lives under the parent's session so the pad groups and expires them together.
 if [ -n "$PARENT" ]; then SESSION="$PARENT"; AGENT="$ID"; else SESSION="$ID"; AGENT=""; fi
 
 send() { # send <hook-event> [message] [tool-name]
-  jq -nc --arg e "$1" --arg sid "$SESSION" --arg aid "$AGENT" --arg role "$ROLE" --arg cwd "$PWD" \
-         --arg project "$NAME" --arg msg "${2:-}" --arg tn "${3:-}" '
+  AGENTPAD_HOME="$ROOT" jq -nc \
+    --arg e "$1" --arg sid "$SESSION" --arg aid "$AGENT" --arg role "$ROLE" --arg cwd "$PWD" \
+    --arg project "$NAME" --arg msg "${2:-}" --arg tn "${3:-}" --arg prog "$PROGRESS" '
     { hook_event_name: $e, session_id: $sid, cwd: $cwd }
     + (if $aid != "" then { agent_id: $aid, agent_type: (if $role != "" then $role else $aid end) } else {} end)
     + (if $project != "" then { project: $project } else {} end)
+    + (if ($prog | test("^[0-9]+$")) then { progress: ($prog | tonumber) } else {} end)
     + (if $e == "Notification" then { notification_type: "agent_needs_input", message: $msg }
        elif $e == "StopFailure" then { error_type: (if $msg != "" then $msg else "error" end) }
        elif $e == "PreToolUse" then { tool_name: $tn }
@@ -71,7 +115,7 @@ working() {
   if [ -n "$AGENT" ]; then send SubagentStart; fi
   send PreToolUse "" "${1:-}"
 }
-finish() { # finish ok|fail [message]
+finish() {
   if [ "$1" = ok ]; then
     if [ -n "$AGENT" ]; then send SubagentStop "${2:-}"; else send Stop "${2:-}"; fi
   else
@@ -79,22 +123,96 @@ finish() { # finish ok|fail [message]
   fi
 }
 
+ask_keypad() { # ask_keypad <question> <opt1> <opt2> ...
+  local q="$1"; shift
+  local opts=("$@")
+  [ "${#opts[@]}" -ge 2 ] && [ "${#opts[@]}" -le 7 ] || { echo "agentpad ask needs 2 to 7 options" >&2; exit 2; }
+  mkdir -p "$QDIR" "$ADIR" && chmod 700 "$ROOT" 2>/dev/null || true
+  local now; now="$(date +%s)"
+  local qid="q-$now-$$-$RANDOM"
+  local qfile="$QDIR/$qid.json"
+  local afile="$ADIR/$qid.json"
+  rm -f "$afile"
+
+  local tty_path=""
+  local t; t="$(ps -o tty= -p "$PPID" 2>/dev/null | tr -d ' ')"
+  if [ -n "$t" ] && [ "$t" != "?" ] && [ "$t" != "??" ]; then tty_path="/dev/${t#/dev/}"; fi
+
+  local opts_json
+  opts_json="$(printf '%s\n' "${opts[@]}" | jq -R . | jq -s .)"
+  local tmp="$QDIR/.tmp.$qid"
+  jq -nc \
+    --arg id "$qid" --arg session "$SESSION" --arg tool "$TOOL" \
+    --arg project "${NAME:-$(basename "$PWD")}" --arg q "$q" \
+    --argjson opts "$opts_json" --arg rec "$REC" --arg tty "$tty_path" \
+    --argjson now "$now" --argjson exp "$((now + TIMEOUT))" '
+    {
+      id: $id, session: $session, tool: $tool, project: $project,
+      question: $q, options: $opts, tty: $tty, pid: 0, ts: $now, expires: $exp
+    } + (if ($rec | test("^[0-9]+$")) then { recommended: ($rec | tonumber) }
+         elif $rec != "" then { recommended: $rec } else {} end)' > "$tmp" && mv "$tmp" "$qfile"
+
+  cleanup_q() { rm -f "$qfile"; }
+  trap cleanup_q EXIT INT TERM
+
+  local end_at=$(( $(date +%s) + TIMEOUT ))
+  while [ "$(date +%s)" -lt "$end_at" ]; do
+    if [ -f "$afile" ]; then
+      local ans; ans="$(cat "$afile" 2>/dev/null || echo "")"
+      rm -f "$afile" "$qfile"
+      trap - EXIT INT TERM
+      if [ "$JSON_OUT" = 1 ]; then printf '%s\n' "$ans"; fi
+      local cancelled; cancelled="$(printf '%s' "$ans" | jq -r '.cancelled // false')"
+      if [ "$cancelled" = "true" ]; then exit 130; fi
+      if [ "$JSON_OUT" = 0 ]; then printf '%s\n' "$(printf '%s' "$ans" | jq -r '.selected_option')"; fi
+      return 0
+    fi
+    sleep 0.12
+  done
+  rm -f "$qfile"
+  trap - EXIT INT TERM
+  [ "$JSON_OUT" = 1 ] && echo '{"cancelled":true,"reason":"timeout"}'
+  exit 124
+}
+
 case "$CMD" in
   working|start|running) working "$MSG" ;;
-  wait|ask|needs-you)    send Notification "${MSG:-waiting for you}" ;;
+  wait|ask-wait|needs-you) send Notification "${MSG:-waiting for you}" ;;
   done|finish|finished)  finish ok "$MSG" ;;
   error|fail|failed)     finish fail "$MSG" ;;
   end|stop)
     SAFE_S="$(printf '%s' "$SESSION" | tr -c 'A-Za-z0-9_.-' '_')"
     if [ -n "$AGENT" ]; then rm -f "$SLOTS/$SAFE_S--$(printf '%s' "$AGENT" | tr -c 'A-Za-z0-9_.-' '_').json"
     else send SessionEnd; fi ;;
+  ask)
+    [ "${#POS[@]}" -ge 3 ] || { echo "usage: agentpad ask \"<question>\" \"<optA>\" \"<optB>\" [\"<optC>\"...] [--recommended 0]" >&2; exit 2; }
+    ask_keypad "${POS[@]}" ;;
+  confirm)
+    [ "${#POS[@]}" -ge 1 ] || { echo "usage: agentpad confirm \"<question>\"" >&2; exit 2; }
+    [ -n "$REC" ] || REC="0"
+    CHOICE="$(JSON_OUT=0 ask_keypad "$MSG" "Approve" "Reject")" || exit $?
+    [ "$CHOICE" = "Approve" ] && exit 0 || exit 1 ;;
+  mode)
+    mkdir -p "$ROOT" && chmod 700 "$ROOT" 2>/dev/null || true
+    CUR='{"mode":"standard","effort":"balanced"}'; [ -f "$MODE_FILE" ] && CUR="$(cat "$MODE_FILE" 2>/dev/null || echo "$CUR")"
+    NEW_MODE="${POS[0]:-}"
+    if [ -z "$NEW_MODE" ] && [ -z "$EFFORT" ]; then
+      printf '%s\n' "$CUR" | jq -c '{mode: (.mode // "standard"), effort: (.effort // "balanced")}'
+    else
+      NOW_TS="$(date +%s)"
+      UPDATED="$(printf '%s' "$CUR" | jq -c --arg m "$NEW_MODE" --arg ef "$EFFORT" --argjson ts "$NOW_TS" '
+        { mode: (if $m != "" then $m else (.mode // "standard") end),
+          effort: (if $ef != "" then $ef else (.effort // "balanced") end),
+          ts: $ts }')"
+      printf '%s\n' "$UPDATED" > "$MODE_FILE.tmp" && mv "$MODE_FILE.tmp" "$MODE_FILE"
+      printf '%s\n' "$UPDATED"
+    fi ;;
   run)
     [ ${#RUN[@]} -gt 0 ] || { echo "usage: agentpad run [options] -- <command...>" >&2; exit 2; }
     [ -n "$NAME" ] || NAME="$(basename "${RUN[0]}")"
     export AGENTPAD_PID=$$
     working "${RUN[*]}"
     last=0
-    # Mirror the command's output, count each line as activity (at most one beat per second).
     set -o pipefail
     "${RUN[@]}" 2>&1 | while IFS= read -r line || [ -n "$line" ]; do
       printf '%s\n' "$line"
@@ -108,9 +226,11 @@ case "$CMD" in
   list)
     shopt -s nullglob
     files=("$SLOTS"/*.json)
-    [ ${#files[@]} -gt 0 ] || { echo "nothing on the pad"; exit 0; }
-    jq -r -s 'sort_by(.state) | .[] | [ .state, .tool, (if .kind == "subagent" then "  └ " + .agent_type else .project end), .detail ] | @tsv' "${files[@]}" \
-      | { if command -v column >/dev/null 2>&1; then column -t -s $'\t'; else cat; fi; } ;;
+    if [ ${#files[@]} -eq 0 ]; then echo "nothing on the pad"
+    else
+      jq -r -s 'sort_by(.state) | .[] | [ .state, .tool, (if .kind == "subagent" then "  └ " + .agent_type else .project end), (.detail + (if .progress != null then " (" + (.progress|tostring) + "%)" else "" end)) ] | @tsv' "${files[@]}" \
+        | { if command -v column >/dev/null 2>&1; then column -t -s $'\t'; else cat; fi; }
+    fi ;;
   clear)
     shopt -s nullglob
     n=0

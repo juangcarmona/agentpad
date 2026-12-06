@@ -43,6 +43,8 @@ namespace AgentPad.Tests
             Run(nameof(LaunchpadAutoDetectsAppsAndQuotesSafely), LaunchpadAutoDetectsAppsAndQuotesSafely);
             Run(nameof(IdleRefreshSkipsRedundantKeyRedraws), IdleRefreshSkipsRedundantKeyRedraws);
             Run(nameof(OversizedSlotFilesAreSkipped), OversizedSlotFilesAreSkipped);
+            Run(nameof(QuestionDeckAnswersViaKeypadAndDialpad), QuestionDeckAnswersViaKeypadAndDialpad);
+            Run(nameof(SteeringStorePersistsModeAndEffort), SteeringStorePersistsModeAndEffort);
 
             Console.WriteLine();
             Console.WriteLine($"{_passed} passed, {Failures.Count} failed");
@@ -310,6 +312,16 @@ namespace AgentPad.Tests
             {
                 yield return new Tile { Kind = TileKind.Launcher, Launcher = spec };
             }
+
+            var progRec = A("prog", AgentState.Running, ts: now - 5, since: now - 5);
+            progRec.Progress = 64;
+            yield return new Tile { Kind = TileKind.Agent, Agent = progRec, Selected = true };
+
+            var q = QuestionPrompt.Parse("q1", "{\"question\":\"Auth token storage?\",\"project\":\"myapp\",\"tool\":\"claude\",\"options\":[\"HttpOnly Cookie\",\"LocalStorage\",\"In-Memory\"],\"recommended\":0}");
+            foreach (var qt in Board.BuildQuestionTiles(q, 0))
+            {
+                yield return qt;
+            }
         }
 
         private static void RendersEveryStateAtEverySize()
@@ -467,6 +479,49 @@ namespace AgentPad.Tests
             Assert(store.Load().Count == 0, "oversized file safely ignored");
             Directory.Delete(dir, true);
         }
+
+        private static void QuestionDeckAnswersViaKeypadAndDialpad()
+        {
+            var root = Path.Combine(Path.GetTempPath(), "agentpad-q-" + Guid.NewGuid().ToString("N"));
+            var slotsDir = Path.Combine(root, "slots");
+            var qDir = Path.Combine(root, "questions");
+            var aDir = Path.Combine(root, "answers");
+            Directory.CreateDirectory(slotsDir);
+            Directory.CreateDirectory(qDir);
+            var now = 5000.0;
+            File.WriteAllText(Path.Combine(qDir, "q1.json"),
+                "{\"id\":\"q1\",\"tool\":\"claude\",\"project\":\"auth\",\"question\":\"Auth token storage?\",\"options\":[\"HttpOnly Cookie\",\"LocalStorage\",\"In-Memory\"],\"recommended\":0,\"ts\":5000,\"expires\":5300}");
+
+            var hub = new AgentHub(new SlotStore(slotsDir, () => (Int64)now, _ => true), () => now, new PromptStore(root, () => (Int64)now, _ => true));
+            hub.Refresh();
+            Assert(hub.HasActiveQuestion && hub.WaitingCount == 1, "question active");
+
+            // Dialpad scrub +1 moves selection from recommended index 0 ("HttpOnly Cookie") to index 1 ("LocalStorage"), then ConfirmSelection submits it.
+            var lbl = hub.Scrub(1);
+            Assert(lbl == "B: LocalStorage", "scrub label: " + lbl);
+            Assert(hub.ConfirmSelection(), "confirmed via dialpad");
+            Assert(!hub.HasActiveQuestion && !File.Exists(Path.Combine(qDir, "q1.json")), "question cleared after answer");
+
+            var ansJson = File.ReadAllText(Path.Combine(aDir, "q1.json"));
+            using var doc = JsonDocument.Parse(ansJson);
+            Assert(doc.RootElement.GetProperty("selected_index").GetInt32() == 1
+                && doc.RootElement.GetProperty("selected_option").GetString() == "LocalStorage"
+                && doc.RootElement.GetProperty("via").GetString() == "dialpad", "answer json: " + ansJson);
+            Directory.Delete(root, true);
+        }
+
+        private static void SteeringStorePersistsModeAndEffort()
+        {
+            var root = Path.Combine(Path.GetTempPath(), "agentpad-steer-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(Path.Combine(root, "slots"));
+            var hub = new AgentHub(new SlotStore(Path.Combine(root, "slots"), () => 1000, _ => true), () => 1000, steering: new SteeringStore(root));
+            Assert(hub.CurrentSteering.Mode == "standard" && hub.CurrentSteering.Effort == "balanced", "defaults");
+            hub.StepMode(1);
+            hub.StepEffort(1);
+            var reloaded = new SteeringStore(root).Load();
+            Assert(reloaded.Mode == "autopilot" && reloaded.Effort == "deep", $"persisted: {reloaded.Mode}/{reloaded.Effort}");
+            Directory.Delete(root, true);
+        }
     }
 
     /// <summary>Writes frames of a scripted scenario for tools/preview.py to turn into a GIF and contact sheet.</summary>
@@ -522,6 +577,29 @@ namespace AgentPad.Tests
 
             // Scene 0: idle Launchpad when no agents are running.
             Scene("launchpad", _ => (new List<AgentRecord>(), null), T0, T0 + 0.05, 10, Launchpad.Resolve(null, _ => true));
+
+            // Scene 0b: interactive multiple-choice Question Deck on the keypad.
+            var qSample = QuestionPrompt.Parse("q-demo",
+                "{\"id\":\"q-demo\",\"tool\":\"claude\",\"project\":\"billing\",\"question\":\"Session token storage?\",\"options\":[{\"label\":\"HttpOnly Cookie\",\"detail\":\"XSS-safe\",\"recommended\":true},{\"label\":\"LocalStorage\",\"detail\":\"SPA-only\"},{\"label\":\"In-Memory\",\"detail\":\"Ephemeral\"}]}");
+            {
+                var qBoard = new Board();
+                qBoard.Update(new List<AgentRecord>(), T0, null, qSample, 0);
+                var qKeys = new List<Object>();
+                for (var i = 0; i < 9; i++)
+                {
+                    var f = KeyFace.Render(qBoard.Tiles[i], 116, 116, T0);
+                    var basePath = $"question_0000_{i}";
+                    File.WriteAllBytes(Path.Combine(outDir, basePath + ".png"), f.Png);
+                    qKeys.Add(new
+                    {
+                        png = basePath + ".png",
+                        overlay = (String)null,
+                        texts = f.Texts.Select(x => new { x.Text, x.X, x.Y, x.W, x.H, x.FontSize, color = new Int32[] { x.Color.R, x.Color.G, x.Color.B, x.Color.A } }),
+                    });
+                }
+
+                frames.Add(new { scene = "question", t = (Double)T0, keys = qKeys });
+            }
 
             // Scene 1: a normal mixed board, 4 seconds.
             Scene("board", t =>
