@@ -1,0 +1,102 @@
+name: Build, Test, and Release
+
+on:
+  push:
+    branches: [main, master]
+    tags: ["v*"]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Run C# core & renderer tests
+        run: dotnet run --project tests/AgentPad.Tests
+
+      - name: Run hook & CLI tests
+        run: bash tests/hooks-test.sh
+
+      - name: Compile check against stub API
+        run: dotnet build -c Release -p:StubPluginApi=true src/AgentPadPlugin/AgentPadPlugin.csproj
+
+  package:
+    name: Package .lplug4 & Release Bundle
+    runs-on: macos-latest
+    needs: test
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Install Official Logi Plugin Tool
+        run: |
+          dotnet tool install --global LogiPluginTool
+          echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
+
+      - name: Build, pack, and verify .lplug4 + bundle
+        run: bash scripts/pack.sh
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: agentpad-dist
+          path: |
+            dist/AgentPad.lplug4
+            dist/agentpad-macos.tar.gz
+            dist/SHA256SUMS
+          if-no-files-found: error
+
+      - name: Attest build provenance
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            dist/AgentPad.lplug4
+            dist/agentpad-macos.tar.gz
+
+  release:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download packaged artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: agentpad-dist
+          path: dist
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/AgentPad.lplug4
+            dist/agentpad-macos.tar.gz
+            dist/SHA256SUMS

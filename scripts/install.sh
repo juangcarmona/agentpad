@@ -1,0 +1,176 @@
+#!/usr/bin/env bash
+# AgentPad installer: installs the hook script and wires it into every agent CLI it finds.
+#
+#   bash scripts/install.sh              install / update hooks (and open AgentPad.lplug4 if bundled)
+#   bash scripts/install.sh --hooks-only install / update hooks only
+#   bash scripts/install.sh --dry-run    show what would change, change nothing
+#   bash scripts/install.sh --uninstall  remove AgentPad's hooks (leaves your other hooks alone)
+#
+# Each config file is backed up to <file>.agentpad.bak before it's changed.
+set -euo pipefail
+
+MODE=install
+HOOKS_ONLY=false
+for a in "$@"; do
+  case "$a" in
+    --dry-run) MODE=dry ;;
+    --uninstall) MODE=uninstall ;;
+    --hooks-only) HOOKS_ONLY=true ;;
+    -h|--help) sed -n 2,10p "$0"; exit 0 ;;
+    *) echo "unknown option: $a" >&2; exit 2 ;;
+  esac
+done
+
+HERE="$(cd "$(dirname "$0")/.." && pwd)"
+BIN="$HOME/.agentboard/bin/agent-status"
+MARK="agentboard/bin/agent-status"
+
+command -v jq >/dev/null || { echo "AgentPad needs jq:  brew install jq" >&2; exit 1; }
+
+say() { printf '%s\n' "$*"; }
+
+# write <file> <new-content>: backs up, writes atomically (or prints the diff in dry-run mode).
+write() {
+  local file="$1" new="$2"
+  local old=""; [ -f "$file" ] && old="$(cat "$file")"
+  if [ "$old" = "$new" ]; then say "  unchanged  $file"; return; fi
+  if [ "$MODE" = dry ]; then
+    say "  would update $file"
+    diff <(printf '%s\n' "$old") <(printf '%s\n' "$new") | sed 's/^/      /' || true
+    return
+  fi
+  mkdir -p "$(dirname "$file")"
+  [ -f "$file" ] && cp -p "$file" "$file.agentpad.bak"
+  printf '%s\n' "$new" > "$file.agentpad.tmp" && mv "$file.agentpad.tmp" "$file"
+  say "  updated    $file"
+}
+
+read_json() { [ -s "$1" ] && cat "$1" || echo '{}'; }
+
+# Claude / Codex / Gemini share the {"hooks": {Event: [{matcher?, hooks: [{type, command}]}]}} shape.
+# merge_hooks <json> <tool> <timeout> <name-field?> <event[:matcher]>...
+merge_hooks() {
+  local json="$1" tool="$2" timeout="$3" named="$4"; shift 4
+  local cmd="\"$BIN\" $tool"
+  local events; events="$(printf '%s\n' "$@" | jq -R . | jq -s .)"
+  printf '%s' "$json" | jq --arg cmd "$cmd" --arg mark "$MARK" --argjson events "$events" \
+    --argjson timeout "$timeout" --argjson named "$named" '
+    def ours: any(.hooks[]?; (.command // "") | contains($mark));
+    reduce $events[] as $e (.;
+      ($e | split(":")) as [$event, $matcher] |
+      .hooks[$event] = (
+        ((.hooks[$event] // []) | map(select(ours | not))) +
+        [ ({ hooks: [ ({ type: "command", command: $cmd, timeout: $timeout }
+                      + (if $named then { name: "agentpad" } else {} end)) ] }
+           + (if $matcher then { matcher: $matcher } else {} end)) ]
+      ))'
+}
+
+remove_hooks() {
+  printf '%s' "$1" | jq --arg mark "$MARK" '
+    def ours: any(.hooks[]?; (.command // "") | contains($mark));
+    if .hooks then
+      .hooks |= (with_entries(.value |= map(select(ours | not))) | with_entries(select(.value | length > 0)))
+      | if .hooks == {} then del(.hooks) else . end
+    else . end'
+}
+
+# ── 1. hook script ────────────────────────────────────────────────────────────
+say "Hook script"
+if [ "$MODE" = install ]; then
+  mkdir -p "$(dirname "$BIN")" "$HOME/.agentboard/slots"
+  chmod 700 "$HOME/.agentboard"
+  install -m 755 "$HERE/hooks/agent-status" "$BIN"
+  install -m 755 "$HERE/hooks/agentpad" "$(dirname "$BIN")/agentpad"
+  say "  installed  $BIN"
+  say "  installed  $(dirname "$BIN")/agentpad   (the CLI any agent or script can call)"
+elif [ "$MODE" = dry ]; then
+  say "  would install $BIN and $(dirname "$BIN")/agentpad"
+fi
+
+# ── 2. Claude Code ────────────────────────────────────────────────────────────
+if [ -d "$HOME/.claude" ] || command -v claude >/dev/null; then
+  say "Claude Code"
+  f="$HOME/.claude/settings.json"; j="$(read_json "$f")"
+  if [ "$MODE" = uninstall ]; then write "$f" "$(remove_hooks "$j")"
+  else write "$f" "$(merge_hooks "$j" claude 5 false \
+      SessionStart UserPromptSubmit PreToolUse:* PostToolUseFailure:* PermissionRequest:* PermissionDenied:* \
+      Notification SubagentStart SubagentStop Stop StopFailure SessionEnd)"; fi
+fi
+
+# ── 3. Codex CLI ──────────────────────────────────────────────────────────────
+if [ -d "$HOME/.codex" ] || command -v codex >/dev/null; then
+  say "Codex CLI"
+  f="$HOME/.codex/hooks.json"; j="$(read_json "$f")"
+  if [ "$MODE" = uninstall ]; then write "$f" "$(remove_hooks "$j")"
+  else write "$f" "$(merge_hooks "$j" codex 5 false SessionStart UserPromptSubmit PreToolUse:* Stop)"; fi
+
+  # `notify` gives the final message of each turn. Top-level TOML keys must come before any [table].
+  t="$HOME/.codex/config.toml"; old=""; [ -f "$t" ] && old="$(cat "$t")"
+  line="notify = [\"$BIN\", \"codex\", \"\"]"
+  if [ "$MODE" = uninstall ]; then
+    write "$t" "$(printf '%s\n' "$old" | grep -v "$MARK" || true)"
+  elif printf '%s\n' "$old" | grep -q "$MARK"; then
+    say "  unchanged  $t"
+  elif printf '%s\n' "$old" | grep -Eq '^[[:space:]]*notify[[:space:]]*='; then
+    say "  note: $t already sets notify; leaving it. Turn-complete still arrives via the Stop hook."
+  else
+    write "$t" "$(printf '%s\n%s' "$line" "$old")"
+  fi
+fi
+
+# ── 4. Antigravity CLI (agy) ──────────────────────────────────────────────────
+if [ -d "$HOME/.gemini/antigravity-cli" ] || command -v agy >/dev/null; then
+  say "Antigravity CLI"
+  f="$HOME/.gemini/config/hooks.json"; j="$(read_json "$f")"
+  if [ "$MODE" = uninstall ]; then
+    write "$f" "$(printf '%s' "$j" | jq 'del(.agentpad)')"
+  else
+    write "$f" "$(printf '%s' "$j" | jq --arg cmd "\"$BIN\" agy" '
+      ({ type: "command", command: $cmd, timeout: 5 }) as $h |
+      .agentpad = {
+        enabled: true,
+        SessionStart: [$h], PreInvocation: [$h], Stop: [$h],
+        PreToolUse: [{ matcher: ".*", hooks: [$h] }]
+      }')"
+  fi
+fi
+
+# ── 5. Gemini CLI ─────────────────────────────────────────────────────────────
+if [ -f "$HOME/.gemini/settings.json" ] || command -v gemini >/dev/null; then
+  say "Gemini CLI"
+  f="$HOME/.gemini/settings.json"; j="$(read_json "$f")"
+  if [ "$MODE" = uninstall ]; then write "$f" "$(remove_hooks "$j")"
+  else write "$f" "$(merge_hooks "$j" gemini 5000 true \
+      SessionStart:* BeforeAgent:* BeforeTool:* AfterAgent:* Notification:* SessionEnd:*)"; fi
+fi
+
+say ""
+LPLUG=""
+if [ -f "$HERE/AgentPad.lplug4" ]; then LPLUG="$HERE/AgentPad.lplug4"
+elif [ -f "$HERE/dist/AgentPad.lplug4" ]; then LPLUG="$HERE/dist/AgentPad.lplug4"; fi
+
+if [ -n "$LPLUG" ] && [ "$HOOKS_ONLY" = false ]; then
+  if [ "$MODE" = install ] && [ "$(uname -s)" = Darwin ] && command -v open >/dev/null 2>&1; then
+    say "Logi Options+ plugin"
+    open "$LPLUG" || say "  note: double-click $LPLUG to finish installing in Logi Options+"
+    say "  opened     $LPLUG"
+    say ""
+  elif [ "$MODE" = dry ]; then
+    say "Logi Options+ plugin"
+    say "  would open $LPLUG"
+    say ""
+  fi
+fi
+
+case "$MODE" in
+  install)
+    say "Done. Restart running agent sessions so they pick up the hooks."
+    case ":$PATH:" in
+      *":$HOME/.agentboard/bin:"*) ;;
+      *) say "To use the agentpad CLI from anywhere, add this to ~/.zshrc:"
+         say "  export PATH=\"\$HOME/.agentboard/bin:\$PATH\"" ;;
+    esac ;;
+  dry)       say "Dry run: nothing changed." ;;
+  uninstall) say "AgentPad hooks removed. (~/.agentboard is left in place; delete it if you like.)" ;;
+esac

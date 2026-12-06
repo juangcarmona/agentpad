@@ -1,0 +1,146 @@
+namespace AgentPad.Core
+{
+    using System;
+    using System.Collections.Generic;
+    using System.Diagnostics;
+    using System.IO;
+    using System.Linq;
+
+    /// <summary>
+    /// Reads ~/.agentboard/slots/*.json and applies the lifecycle rules that hooks alone can't:
+    /// crashed sessions, interrupted sub-agents, and old results.
+    /// </summary>
+    public sealed class SlotStore
+    {
+        public static readonly TimeSpan SubagentDoneTtl = TimeSpan.FromMinutes(10);
+        public static readonly TimeSpan SessionDoneToIdle = TimeSpan.FromMinutes(15);
+        public static readonly TimeSpan StaleTtl = TimeSpan.FromHours(12);
+
+        private readonly String _dir;
+        private readonly Func<Int64> _now;
+        private readonly Func<Int32, Boolean> _isAlive;
+
+        public SlotStore(String dir, Func<Int64> now = null, Func<Int32, Boolean> isAlive = null)
+        {
+            this._dir = dir;
+            this._now = now ?? (() => DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+            this._isAlive = isAlive ?? IsProcessAlive;
+        }
+
+        public static String DefaultDir =>
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".agentboard", "slots");
+
+        public String Directory => this._dir;
+
+        /// <summary>Loads every record, deletes the ones that are finished for good, and returns the rest.</summary>
+        public List<AgentRecord> Load()
+        {
+            var list = new List<AgentRecord>();
+            if (!System.IO.Directory.Exists(this._dir))
+            {
+                return list;
+            }
+
+            foreach (var path in System.IO.Directory.GetFiles(this._dir, "*.json"))
+            {
+                try
+                {
+                    var key = Path.GetFileNameWithoutExtension(path);
+                    list.Add(AgentRecord.Parse(key, File.ReadAllText(path)));
+                }
+                catch (Exception)
+                {
+                    // Half-written or foreign file: skip it this round; the hook writes atomically.
+                }
+            }
+
+            var keep = Apply(list, this._now(), this._isAlive, out var expired);
+            foreach (var key in expired)
+            {
+                this.Delete(key);
+            }
+
+            return keep;
+        }
+
+        public void Delete(String key)
+        {
+            try
+            {
+                File.Delete(Path.Combine(this._dir, key + ".json"));
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        /// <summary>Pure lifecycle rules (unit-tested). Returns the records to show; <paramref name="expired"/> lists keys to delete.</summary>
+        public static List<AgentRecord> Apply(List<AgentRecord> all, Int64 now, Func<Int32, Boolean> isAlive, out List<String> expired)
+        {
+            expired = new List<String>();
+            var sessions = all.Where(r => !r.IsSubagent && !String.IsNullOrEmpty(r.Session))
+                .GroupBy(r => r.Session, StringComparer.Ordinal)
+                .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.Ts).First(), StringComparer.Ordinal);
+            var keep = new List<AgentRecord>();
+
+            foreach (var r in all)
+            {
+                var age = now - r.Ts;
+
+                if (age > StaleTtl.TotalSeconds || (r.Pid > 0 && !isAlive(r.Pid)))
+                {
+                    expired.Add(r.Key);
+                    continue;
+                }
+
+                if (r.IsSubagent)
+                {
+                    // A sub-agent whose parent has since finished (Esc, error) never got SubagentStop.
+                    if ((r.State == AgentState.Running || r.State == AgentState.NeedsYou)
+                        && sessions.TryGetValue(r.Session, out var parent)
+                        && parent.Ts > r.Ts
+                        && (parent.State == AgentState.Done || parent.State == AgentState.Idle || parent.State == AgentState.Error))
+                    {
+                        r.State = AgentState.Done;
+                        r.Since = parent.Ts;
+                    }
+
+                    if ((r.State == AgentState.Done || r.State == AgentState.Error || r.State == AgentState.Idle)
+                        && now - r.Since > SubagentDoneTtl.TotalSeconds)
+                    {
+                        expired.Add(r.Key);
+                        continue;
+                    }
+                }
+                else if (r.State == AgentState.Done && now - r.Since > SessionDoneToIdle.TotalSeconds)
+                {
+                    r.State = AgentState.Idle;
+                }
+
+                keep.Add(r);
+            }
+
+            // A session waiting on its sub-agents isn't stuck: its fire burns with their tool calls too.
+            foreach (var parent in keep.Where(r => !r.IsSubagent && r.State == AgentState.Running))
+            {
+                var childBeats = keep.Where(r => r.IsSubagent && r.Session == parent.Session).SelectMany(r => r.Beats);
+                parent.Beats = parent.Beats.Concat(childBeats).Distinct().OrderBy(b => b).ToList();
+            }
+
+            return keep;
+        }
+
+        public static Boolean IsProcessAlive(Int32 pid)
+        {
+            try
+            {
+                using var p = Process.GetProcessById(pid);
+                return !p.HasExited;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+    }
+}

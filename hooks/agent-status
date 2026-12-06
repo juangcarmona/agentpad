@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+# agent-status: turns hook events from Claude Code, Codex, Antigravity CLI (agy) and Gemini CLI
+# into one small JSON file per agent / sub-agent in ~/.agentboard/slots/. AgentPad watches that folder.
+#
+#   agent-status <tool> [event] [json]
+#     JSON arrives on stdin (hooks), or as the last argument (Codex `notify`).
+#
+# Rules: print nothing on stdout (Gemini/agy treat stdout as hook output), never block, always exit 0.
+set -u
+exec 1>/dev/null 2>/dev/null
+
+TOOL="${1:-unknown}"
+EVENT_ARG="${2:-}"
+ROOT="$HOME/.agentboard"
+DIR="$ROOT/slots"
+mkdir -p "$DIR" 2>/dev/null && chmod 700 "$ROOT" 2>/dev/null
+command -v jq >/dev/null 2>&1 || exit 0
+
+if [ -n "${3:-}" ]; then IN="$3"; elif [ ! -t 0 ]; then IN="$(cat)"; else IN='{}'; fi
+[ -n "$IN" ] || IN='{}'
+
+EVENT=""; SID=""; AID=""; ATYPE=""; CWD=""; PROJECT=""; NTYPE=""; TOOLNAME=""; MESSAGE=""; ERR=""
+# One jq call pulls out every field we need, across the four tools' payload shapes.
+eval "$(printf '%s' "$IN" | jq -r '
+  def s: if . == null then "" else tostring end;
+  def clean: gsub("[\\n\\r\\t]"; " ") | .[0:160];
+  "EVENT=" + ((.hook_event_name // .hookEventName // .type) | s | @sh),
+  "SID=" + ((.session_id // .conversationId // .conversation_id // ."thread-id") | s | @sh),
+  "AID=" + ((.agent_id) | s | @sh),
+  "ATYPE=" + ((.agent_type // .subagent_type) | s | @sh),
+  "CWD=" + ((.cwd // (.workspacePaths // [])[0]) | s | @sh),
+  "PROJECT=" + ((.project) | s | clean | @sh),
+  "NTYPE=" + ((.notification_type) | s | @sh),
+  "TOOLNAME=" + ((.tool_name // .toolCall.name) | s | @sh),
+  "MESSAGE=" + ((.message // .last_assistant_message // ."last-assistant-message") | s | clean | @sh),
+  "ERR=" + ((.error_type // .error // .reason // (if .terminationReason == "error" then "error" else null end)) | s | clean | @sh)
+' 2>/dev/null)" || exit 0
+EVENT="${EVENT_ARG:-${EVENT:-}}"
+CWD="${CWD:-$PWD}"
+
+# Find the agent's own process (first ancestor that owns a terminal and isn't a shell),
+# so AgentPad can drop the slot if the agent crashes, and jump to its terminal tab.
+PID=0; TTY=""; SHELL_TTY=""; P=$PPID
+for _ in 1 2 3 4 5 6; do
+  [ -n "$P" ] && [ "$P" -gt 1 ] 2>/dev/null || break
+  T="$(ps -o tty= -p "$P" 2>/dev/null | tr -d ' ')"
+  C="$(basename "$(ps -o comm= -p "$P" 2>/dev/null)" 2>/dev/null)"
+  if [ -n "$T" ] && [ "$T" != "??" ] && [ "$T" != "?" ]; then
+    [ -n "$SHELL_TTY" ] || SHELL_TTY="/dev/${T#/dev/}"
+    case "$C" in sh|bash|zsh|dash|fish|-sh|-bash|-zsh) ;; *) PID="$P"; TTY="/dev/${T#/dev/}"; break ;; esac
+  fi
+  P="$(ps -o ppid= -p "$P" 2>/dev/null | tr -d ' ')"
+done
+[ -n "$TTY" ] || TTY="$SHELL_TTY"   # called from a plain shell script: still jump to its terminal
+[ -n "$SID" ] || SID="pid$PID"
+
+BEAT=0
+DETAIL="$TOOLNAME"
+case "$EVENT" in
+  SessionStart)                                      STATE=idle; DETAIL="" ;;
+  UserPromptSubmit|BeforeAgent|PreInvocation)        STATE=running; DETAIL="" ;;
+  PreToolUse|BeforeTool)                             STATE=running; BEAT=1 ;;
+  PostToolUse|AfterTool|PostToolUseFailure|PermissionDenied|SubagentStart)
+                                                     STATE=running ;;
+  PermissionRequest|approval-requested)              STATE=needs_you ;;
+  Notification)
+    case "$NTYPE" in
+      permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input|ToolPermission|"") STATE=needs_you; DETAIL="$MESSAGE" ;;
+      idle_prompt) STATE=done; DETAIL="" ;;
+      *) exit 0 ;;
+    esac ;;
+  Stop|AfterAgent|SubagentStop|agent-turn-complete)
+    if [ -n "$ERR" ]; then STATE=error; DETAIL="$ERR"; else STATE=done; DETAIL="$MESSAGE"; fi ;;
+  StopFailure)                                       STATE=error; DETAIL="${ERR:-API error}" ;;
+  SessionEnd)
+    SAFE="$(printf '%s' "$SID" | tr -c 'A-Za-z0-9_.-' '_')"
+    rm -f "$DIR/$SAFE.json" "$DIR/$SAFE"--*.json; exit 0 ;;
+  *) exit 0 ;;
+esac
+
+if [ -n "$AID" ]; then KEY="$SID--$AID"; KIND=subagent; else KEY="$SID"; KIND=session; fi
+KEY="$(printf '%s' "$KEY" | tr -c 'A-Za-z0-9_.-' '_')"
+FILE="$DIR/$KEY.json"
+NOW="$(date +%s)"
+
+PREV='{}'; [ -f "$FILE" ] && PREV="$(cat "$FILE" 2>/dev/null || echo '{}')"
+TMP="$(mktemp "$DIR/.tmp.XXXXXX")" || exit 0
+printf '%s' "$PREV" | jq -c \
+  --arg tool "$TOOL" --arg kind "$KIND" --arg session "$SID" --arg agent "$AID" --arg agent_type "$ATYPE" \
+  --arg project "${PROJECT:-$(basename "$CWD")}" --arg cwd "$CWD" --arg state "$STATE" --arg event "$EVENT" \
+  --arg detail "$DETAIL" --arg tty "$TTY" --argjson pid "${PID:-0}" --argjson now "$NOW" --argjson beat "$BEAT" '
+  (if type == "object" then . else {} end) as $p |
+  {
+    tool: $tool, kind: $kind, session: $session, agent: $agent,
+    agent_type: (if $agent_type != "" then $agent_type else ($p.agent_type // "") end),
+    project: $project, cwd: $cwd, state: $state, event: $event,
+    detail: (if $detail != "" then $detail elif $state == ($p.state // "") then ($p.detail // "") else "" end),
+    tty: (if $tty != "" then $tty else ($p.tty // "") end),
+    pid: (if $pid > 0 then $pid else ($p.pid // 0) end),
+    ts: $now,
+    since: (if $state == ($p.state // "") then ($p.since // $now) else $now end),
+    beats: ((($p.beats // []) + (if $beat == 1 then [$now] else [] end)) | map(select(. > $now - 120)) | .[-24:])
+  }' > "$TMP" 2>/dev/null && mv "$TMP" "$FILE" && chmod 600 "$FILE" 2>/dev/null
+rm -f "$TMP" 2>/dev/null
+
+# Optional macOS banner (off by default; the keypad is the notifier). Enable with "banners": true in ~/.agentboard/config.json.
+if [ "$STATE" = needs_you ] && command -v osascript >/dev/null 2>&1 \
+   && [ "$(jq -r '.banners // false' "$ROOT/config.json" 2>/dev/null)" = "true" ]; then
+  osascript - "$TOOL needs you" "$(basename "$CWD")" "${DETAIL:-waiting for you}" >/dev/null 2>&1 <<'OSA' &
+on run argv
+  display notification (item 3 of argv) with title (item 1 of argv) subtitle (item 2 of argv)
+end run
+OSA
+fi
+exit 0

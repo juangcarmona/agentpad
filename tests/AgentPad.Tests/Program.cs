@@ -1,0 +1,499 @@
+// AgentPad tests + preview renderer. No test framework needed (runs anywhere `dotnet` does).
+//   dotnet run --project tests/AgentPad.Tests                 → run tests
+//   dotnet run --project tests/AgentPad.Tests -- preview out/  → also write preview frames (see tools/preview.py)
+namespace AgentPad.Tests
+{
+    using System;
+    using System.Collections.Generic;
+    using System.IO;
+    using System.Linq;
+    using System.Text.Json;
+    using AgentPad.Core;
+
+    internal static class Program
+    {
+        private static Int32 _passed;
+        private static readonly List<String> Failures = new();
+
+        private static Int32 Main(String[] args)
+        {
+            Run(nameof(ParsesHookFile), ParsesHookFile);
+            Run(nameof(BoardFillsKeysInOrder), BoardFillsKeysInOrder);
+            Run(nameof(BoardKeepsAgentsOnTheirKey), BoardKeepsAgentsOnTheirKey);
+            Run(nameof(BoardOverflowUsesKeyNine), BoardOverflowUsesKeyNine);
+            Run(nameof(WaitingAgentSwapsInForLeastUrgent), WaitingAgentSwapsInForLeastUrgent);
+            Run(nameof(OverflowPagesAndReturns), OverflowPagesAndReturns);
+            Run(nameof(DeadProcessIsRemoved), DeadProcessIsRemoved);
+            Run(nameof(InterruptedSubagentBecomesDone), InterruptedSubagentBecomesDone);
+            Run(nameof(OldSubagentResultExpires), OldSubagentResultExpires);
+            Run(nameof(OldSessionResultTurnsIdle), OldSessionResultTurnsIdle);
+            Run(nameof(StoreReadsAndDeletesFiles), StoreReadsAndDeletesFiles);
+            Run(nameof(HeatTracksActivity), HeatTracksActivity);
+            Run(nameof(ConfettiWhenEverythingFinishes), ConfettiWhenEverythingFinishes);
+            Run(nameof(BusyShowsOnlyWhenAllBusy), BusyShowsOnlyWhenAllBusy);
+            Run(nameof(NoShowWhileSomethingWaits), NoShowWhileSomethingWaits);
+            Run(nameof(RendersEveryStateAtEverySize), RendersEveryStateAtEverySize);
+            Run(nameof(PngIsValid), PngIsValid);
+            Run(nameof(AnimatedFlagMatchesState), AnimatedFlagMatchesState);
+            Run(nameof(TextFitsAndClocksFormat), TextFitsAndClocksFormat);
+            Run(nameof(TtyValidationBlocksInjection), TtyValidationBlocksInjection);
+            Run(nameof(HubEndToEnd), HubEndToEnd);
+            Run(nameof(ParentFireUsesSubagentActivity), ParentFireUsesSubagentActivity);
+
+            Console.WriteLine();
+            Console.WriteLine($"{_passed} passed, {Failures.Count} failed");
+            foreach (var f in Failures)
+            {
+                Console.WriteLine("  FAIL " + f);
+            }
+
+            if (args.Length >= 2 && args[0] == "preview")
+            {
+                Preview.Write(args[1]);
+            }
+
+            if (args.Length >= 2 && args[0] == "icon")
+            {
+                Preview.Icon(args[1]);
+            }
+
+            return Failures.Count == 0 ? 0 : 1;
+        }
+
+        private static void Run(String name, Action test)
+        {
+            try
+            {
+                test();
+                _passed++;
+                Console.WriteLine("  ok   " + name);
+            }
+            catch (Exception ex)
+            {
+                Failures.Add($"{name}: {ex.Message}");
+                Console.WriteLine("  FAIL " + name + ": " + ex.Message);
+            }
+        }
+
+        private static void Assert(Boolean cond, String msg)
+        {
+            if (!cond)
+            {
+                throw new Exception(msg);
+            }
+        }
+
+        internal static AgentRecord A(String key, AgentState st, Int64 ts = 1000, String session = null, Boolean sub = false, Int64 since = 0, Int32 pid = 0) =>
+            new AgentRecord
+            {
+                Key = key, Tool = "claude", Session = session ?? key, IsSubagent = sub, Project = "proj-" + key,
+                AgentType = sub ? "worker" : "", State = st, Ts = ts, Since = since == 0 ? ts : since, Pid = pid,
+            };
+
+        private static String[] Keys(Board b) => b.Tiles.Select(t => t.Kind == TileKind.Agent ? t.Agent.Key : t.Kind.ToString()).ToArray();
+
+        // ── tests ───────────────────────────────────────────────────────────────
+
+        private static void ParsesHookFile()
+        {
+            var json = "{\"tool\":\"codex\",\"kind\":\"subagent\",\"session\":\"s1\",\"agent\":\"a1\",\"agent_type\":\"reviewer\",\"project\":\"api\"," +
+                       "\"state\":\"needs_you\",\"event\":\"PermissionRequest\",\"detail\":\"Bash\",\"tty\":\"/dev/ttys004\",\"pid\":\"4242\",\"ts\":1700,\"since\":1690,\"beats\":[1680,1685]}";
+            var r = AgentRecord.Parse("s1--a1", json);
+            Assert(r.Tool == "codex" && r.IsSubagent && r.AgentType == "reviewer" && r.Title == "reviewer", "fields");
+            Assert(r.State == AgentState.NeedsYou && r.Pid == 4242 && r.Since == 1690 && r.Beats.Count == 2, "state/pid/since/beats");
+            Assert(KeyFace.Subtitle(r) == "Allow? Bash", "subtitle: " + KeyFace.Subtitle(r));
+        }
+
+        private static void BoardFillsKeysInOrder()
+        {
+            var b = new Board();
+            b.Update(new[] { A("a", AgentState.Running), A("b", AgentState.Done) }, 1000);
+            var k = Keys(b);
+            Assert(k[0] == "a" && k[1] == "b" && k[2] == "Empty", String.Join(",", k));
+        }
+
+        private static void BoardKeepsAgentsOnTheirKey()
+        {
+            var b = new Board();
+            b.Update(new[] { A("a", AgentState.Running), A("b", AgentState.Running), A("c", AgentState.Running) }, 1000);
+            // b finishes, a starts needing you, d arrives: nobody should move.
+            b.Update(new[] { A("a", AgentState.NeedsYou), A("b", AgentState.Done), A("c", AgentState.Running), A("d", AgentState.Running) }, 1001);
+            var k = Keys(b);
+            Assert(k[0] == "a" && k[1] == "b" && k[2] == "c" && k[3] == "d", String.Join(",", k));
+            // b disappears: its key frees up, the others stay put, and the next newcomer takes it.
+            b.Update(new[] { A("a", AgentState.NeedsYou), A("c", AgentState.Running), A("d", AgentState.Running), A("e", AgentState.Running) }, 1002);
+            k = Keys(b);
+            Assert(k[0] == "a" && k[1] == "e" && k[2] == "c" && k[3] == "d", String.Join(",", k));
+        }
+
+        private static void BoardOverflowUsesKeyNine()
+        {
+            var b = new Board();
+            var list = Enumerable.Range(0, 11).Select(i => A("x" + i, AgentState.Running, 1000 + i)).ToList();
+            b.Update(list, 2000);
+            Assert(b.Tiles[8].Kind == TileKind.Overflow, "key 9 should be overflow");
+            Assert(b.Tiles[8].Hidden.Count == 3, "hidden count " + b.Tiles[8].Hidden.Count);
+            Assert(b.Tiles.Take(8).All(t => t.Kind == TileKind.Agent), "keys 1-8 hold agents");
+        }
+
+        private static void WaitingAgentSwapsInForLeastUrgent()
+        {
+            // Agents arrive one at a time, so keys 1-9 fill in order.
+            var b = new Board();
+            var list = new List<AgentRecord>();
+            for (var i = 0; i < 9; i++)
+            {
+                list.Add(A("r" + i, AgentState.Running, 1000 + i));
+                b.Update(list, 1500 + i);
+            }
+
+            // Two more arrive: key 9 becomes the overflow key. Equal urgency, so nobody is displaced.
+            list.Add(A("h1", AgentState.Running, 1100));
+            list.Add(A("h2", AgentState.Running, 1101));
+            b.Update(list, 2000);
+            var before = Keys(b);
+            Assert(String.Join(",", before) == "r0,r1,r2,r3,r4,r5,r6,r7,Overflow", "overflow setup: " + String.Join(",", before));
+
+            // h2 now needs you: it takes the key of the least urgent visible agent (oldest running = r0).
+            var list2 = list.Select(r => r.Key == "h2" ? A("h2", AgentState.NeedsYou, 1200) : r).ToList();
+            b.Update(list2, 2001);
+            var after = Keys(b);
+            Assert(after[0] == "h2", "waiting agent should take r0's key: " + String.Join(",", after));
+            for (var i = 0; i < 8; i++)
+            {
+                if (i != 0)
+                {
+                    Assert(before[i] == after[i], $"key {i} moved: {before[i]} → {after[i]}");
+                }
+            }
+        }
+
+        private static void OverflowPagesAndReturns()
+        {
+            var b = new Board();
+            var list = Enumerable.Range(0, 12).Select(i => A("x" + i, AgentState.Running, 1000 + i)).ToList();
+            b.Update(list, 2000);
+            var first = Keys(b);
+            b.NextPage(2001);
+            b.Update(list, 2001);
+            Assert(b.Page == 1 && b.Tiles[8].OnLaterPage, "page 2");
+            var hidden = b.Tiles.Take(8).Where(t => t.Kind == TileKind.Agent).Select(t => t.Agent.Key).ToList();
+            Assert(hidden.Count == 4 && hidden.All(h => !first.Contains(h)), "page 2 shows the hidden agents");
+            b.NextPage(2002);
+            b.Update(list, 2002);
+            Assert(b.Page == 0, "wraps back to page 1");
+            b.NextPage(2003);
+            b.Update(list, 2003 + 30);
+            Assert(b.Page == 0, "times out back to page 1");
+        }
+
+        private static void DeadProcessIsRemoved()
+        {
+            var keep = SlotStore.Apply(new List<AgentRecord> { A("a", AgentState.Running, pid: 11), A("b", AgentState.Running, pid: 12) },
+                1000, pid => pid == 11, out var expired);
+            Assert(keep.Count == 1 && keep[0].Key == "a" && expired.SequenceEqual(new[] { "b" }), "dead pid expired");
+        }
+
+        private static void InterruptedSubagentBecomesDone()
+        {
+            var parent = A("s", AgentState.Done, ts: 1050);
+            var sub = A("s--1", AgentState.Running, ts: 1000, session: "s", sub: true);
+            var keep = SlotStore.Apply(new List<AgentRecord> { parent, sub }, 1060, _ => true, out _);
+            Assert(keep.Single(r => r.Key == "s--1").State == AgentState.Done, "sub-agent should be done");
+        }
+
+        private static void OldSubagentResultExpires()
+        {
+            var sub = A("s--1", AgentState.Done, ts: 1000, session: "s", sub: true);
+            SlotStore.Apply(new List<AgentRecord> { sub }, 1000 + 601, _ => true, out var expired);
+            Assert(expired.Contains("s--1"), "expired after 10 min");
+        }
+
+        private static void OldSessionResultTurnsIdle()
+        {
+            var keep = SlotStore.Apply(new List<AgentRecord> { A("s", AgentState.Done, ts: 1000) }, 1000 + 901, _ => true, out var expired);
+            Assert(expired.Count == 0 && keep[0].State == AgentState.Idle, "session stays, as idle");
+        }
+
+        private static void StoreReadsAndDeletesFiles()
+        {
+            var dir = Path.Combine(Path.GetTempPath(), "agentpad-test-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(Path.Combine(dir, "good.json"), "{\"tool\":\"claude\",\"kind\":\"session\",\"session\":\"good\",\"state\":\"running\",\"ts\":100000}");
+            File.WriteAllText(Path.Combine(dir, "stale.json"), "{\"tool\":\"claude\",\"kind\":\"session\",\"session\":\"stale\",\"state\":\"running\",\"ts\":1}");
+            File.WriteAllText(Path.Combine(dir, "broken.json"), "{not json");
+            var store = new SlotStore(dir, () => 100010, _ => true);
+            var list = store.Load();
+            Assert(list.Count == 1 && list[0].Key == "good", "loads only the good record");
+            Assert(!File.Exists(Path.Combine(dir, "stale.json")), "stale file deleted");
+            Assert(File.Exists(Path.Combine(dir, "broken.json")), "unparseable file left alone");
+            Directory.Delete(dir, true);
+        }
+
+        private static void HeatTracksActivity()
+        {
+            var busy = Whimsy.Heat(new List<Int64> { 990, 993, 996, 999 }, 1000);
+            var quiet = Whimsy.Heat(new List<Int64> { 900 }, 1000);
+            var none = Whimsy.Heat(new List<Int64>(), 1000);
+            Assert(busy > 0.85 && quiet < 0.2 && none < busy, $"busy {busy:0.00} quiet {quiet:0.00} none {none:0.00}");
+        }
+
+        private static void ConfettiWhenEverythingFinishes()
+        {
+            var ch = new Choreographer(1);
+            var b = new Board();
+            b.Update(new[] { A("a", AgentState.Running), A("b", AgentState.Running) }, 1000);
+            ch.Update(b.Tiles, 1000);
+            Assert(ch.Current == null, "no show while running");
+            b.Update(new[] { A("a", AgentState.Done), A("b", AgentState.Done) }, 1001);
+            ch.Update(b.Tiles, 1001);
+            Assert(ch.Current?.Kind == ShowKind.Confetti, "confetti on all done");
+            ch.Update(b.Tiles, 1001 + 10);
+            Assert(ch.Current == null, "show ends");
+        }
+
+        private static void BusyShowsOnlyWhenAllBusy()
+        {
+            var ch = new Choreographer(1);
+            var b = new Board();
+            var busy = new[] { A("a", AgentState.Running), A("b", AgentState.Running), A("c", AgentState.Running) };
+            b.Update(busy, 1000);
+            ch.Update(b.Tiles, 1000);
+            ch.Update(b.Tiles, 1000 + Choreographer.FirstBusyShowAfter - 1);
+            Assert(ch.Current == null, "not yet");
+            ch.Update(b.Tiles, 1000 + Choreographer.FirstBusyShowAfter + 1);
+            Assert(ch.Current?.Kind == ShowKind.GiantCat, "giant cat first");
+            var second = 1000 + Choreographer.FirstBusyShowAfter + Choreographer.MaxGap + 20;
+            ch.Update(b.Tiles, second);
+            Assert(ch.Current?.Kind == ShowKind.CatParade, "then cat parade: " + ch.Current?.Kind);
+            var third = second + Choreographer.MaxGap + 20;
+            ch.Update(b.Tiles, third);
+            Assert(ch.Current?.Kind == ShowKind.ShootingStar, "then a shooting star: " + ch.Current?.Kind);
+        }
+
+        private static void NoShowWhileSomethingWaits()
+        {
+            var ch = new Choreographer(1);
+            var b = new Board();
+            b.Update(new[] { A("a", AgentState.Running), A("b", AgentState.Running), A("c", AgentState.NeedsYou) }, 1000);
+            for (var t = 1000; t < 2000; t += 10)
+            {
+                ch.Update(b.Tiles, t);
+                Assert(ch.Current == null, "no show while waiting");
+            }
+
+            b.Update(new[] { A("a", AgentState.Done), A("b", AgentState.Done), A("c", AgentState.NeedsYou) }, 2000);
+            ch.Update(b.Tiles, 2000);
+            Assert(ch.Current == null, "no confetti while something waits");
+        }
+
+        private static IEnumerable<Tile> AllTiles(Int64 now)
+        {
+            foreach (AgentState st in Enum.GetValues(typeof(AgentState)))
+            {
+                foreach (var sub in new[] { false, true })
+                {
+                    var r = A("k" + st + sub, st, ts: now - 5, sub: sub, since: now - 5);
+                    r.Beats.AddRange(new Int64[] { now - 3, now - 1 });
+                    yield return new Tile { Kind = TileKind.Agent, Agent = r };
+                }
+            }
+
+            yield return Tile.Empty;
+            yield return new Tile { Kind = TileKind.Overflow, Hidden = new[] { A("h", AgentState.NeedsYou), A("i", AgentState.Running) } };
+            yield return new Tile { Kind = TileKind.Overflow, OnLaterPage = true };
+        }
+
+        private static void RendersEveryStateAtEverySize()
+        {
+            foreach (var size in new[] { 116, 96, 80 })
+            {
+                foreach (var tile in AllTiles(1000))
+                {
+                    foreach (var show in new[] { null, new Show(ShowKind.GiantCat, 997.5, 7.2, 3), new Show(ShowKind.CatParade, 998, 6.6, 3), new Show(ShowKind.Confetti, 999, 4.2, 3), new Show(ShowKind.ShootingStar, 999.5, 2.8, 3) })
+                    {
+                        for (var key = 0; key < 9; key += 4)
+                        {
+                            var f = KeyFace.Render(tile, size, size, 1000.25, show, key);
+                            Assert(f.Png != null && f.Png.Length > 100, "png");
+                            Assert(f.Texts.All(t => t.X >= 0 && t.Y >= 0 && t.X + t.W <= size + 1 && t.Y + t.H <= size + 1), $"text inside key at {size}px");
+                        }
+                    }
+                }
+            }
+        }
+
+        private static void PngIsValid()
+        {
+            var c = new Canvas(4, 3);
+            c.Clear(new Rgba(10, 20, 30));
+            var png = c.ToPng();
+            Assert(png[0] == 0x89 && png[1] == (Byte)'P' && png[2] == (Byte)'N' && png[3] == (Byte)'G', "signature");
+            var path = Path.Combine(Path.GetTempPath(), "agentpad-test.png");
+            File.WriteAllBytes(path, png);
+            var psi = new System.Diagnostics.ProcessStartInfo("python3", $"-I -c \"import struct,zlib; d=open('{path}','rb').read(); assert d[:8]==b'\\x89PNG\\r\\n\\x1a\\n'; _,_,w,h,bd,ct=struct.unpack('>4s4sIIBB',d[8:26]); idat=b''; o=8\nwhile o<len(d):\n l,=struct.unpack('>I',d[o:o+4]); t=d[o+4:o+8]; idat+=d[o+8:o+8+l] if t==b'IDAT' else b''; o+=12+l\nraw=zlib.decompress(idat); print(f'({{w}}, {{h}}) RGBA ({{raw[1]}}, {{raw[2]}}, {{raw[3]}}, {{raw[4]}})')\"")
+            { RedirectStandardOutput = true, UseShellExecute = false };
+            using var p = System.Diagnostics.Process.Start(psi);
+            var output = p.StandardOutput.ReadToEnd().Trim();
+            p.WaitForExit();
+            Assert(output == "(4, 3) RGBA (10, 20, 30, 255)", "decoded as: " + output);
+        }
+
+        private static void AnimatedFlagMatchesState()
+        {
+            Boolean Anim(AgentState st, Double inState = 5) =>
+                KeyFace.Render(new Tile { Kind = TileKind.Agent, Agent = A("x", st, ts: 1000, since: 1000) }, 116, 116, 1000 + inState).Animated;
+            Assert(Anim(AgentState.Running) && Anim(AgentState.NeedsYou) && Anim(AgentState.Error), "running / needs you / error animate");
+            Assert(Anim(AgentState.Done, 0.3) && !Anim(AgentState.Done, 30), "done animates only while sparkling");
+            Assert(!Anim(AgentState.Idle), "idle is static");
+        }
+
+        private static void TextFitsAndClocksFormat()
+        {
+            Assert(KeyFace.Fit("short", 100, 14) == "short", "short text untouched");
+            var f = KeyFace.Fit("a-very-long-project-name-that-wont-fit", 100, 14);
+            Assert(f.EndsWith("…") && f.Length <= 13, "truncated: " + f);
+            Assert(KeyFace.Clock(75) == "1:15" && KeyFace.Clock(3725) == "1h02", "clock");
+            Assert(KeyFace.Ago(30) == "just now" && KeyFace.Ago(300) == "5m ago", "ago");
+        }
+
+        private static void TtyValidationBlocksInjection()
+        {
+            Assert(TerminalFocus.IsValidTty("/dev/ttys004"), "valid mac tty");
+            Assert(!TerminalFocus.IsValidTty("/dev/ttys004\" & do shell script \"rm -rf ~"), "injection rejected");
+            Assert(!TerminalFocus.IsValidTty(""), "empty rejected");
+        }
+
+        private static void ParentFireUsesSubagentActivity()
+        {
+            var parent = A("s", AgentState.Running, ts: 900);
+            var sub = A("s--1", AgentState.Running, ts: 999, session: "s", sub: true);
+            sub.Beats.AddRange(new Int64[] { 995, 998 });
+            var keep = SlotStore.Apply(new List<AgentRecord> { parent, sub }, 1000, _ => true, out _);
+            Assert(keep.Single(r => r.Key == "s").Beats.SequenceEqual(new Int64[] { 995, 998 }), "parent inherits sub-agent beats");
+        }
+
+        private static void HubEndToEnd()
+        {
+            var dir = Path.Combine(Path.GetTempPath(), "agentpad-hub-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            void Put(String key, String state, Int64 ts) => File.WriteAllText(Path.Combine(dir, key + ".json"),
+                $"{{\"tool\":\"claude\",\"kind\":\"session\",\"session\":\"{key}\",\"project\":\"{key}\",\"state\":\"{state}\",\"ts\":{ts},\"since\":{ts}}}");
+            Put("one", "running", 5000);
+            Put("two", "needs_you", 5001);
+            Put("three", "done", 5002);
+            var now = 5010.0;
+            var hub = new AgentHub(new SlotStore(dir, () => (Int64)now, _ => true), () => now);
+            var changed = new HashSet<Int32>();
+            var waitingEvents = 0;
+            hub.KeyChanged += k => changed.Add(k);
+            hub.WaitingChanged += () => waitingEvents++;
+            hub.Refresh();
+            Assert(changed.Count == 9 && hub.WaitingCount == 1 && waitingEvents == 1, $"refresh events {changed.Count}/{hub.WaitingCount}/{waitingEvents}");
+            var titles = Enumerable.Range(0, 9).Select(i => hub.Render(i, 116, 116).Texts.Select(t => t.Text).ToList()).ToList();
+            Assert(titles.Count(t => t.Contains("one") || t.Contains("two") || t.Contains("three")) == 3, "three agents drawn");
+            Assert(hub.FocusNextWaiting(), "a waiting agent exists");
+            Assert(hub.ClearFinished() == 1 && !File.Exists(Path.Combine(dir, "three.json")), "clear removes the done agent");
+            Directory.Delete(dir, true);
+        }
+    }
+
+    /// <summary>Writes frames of a scripted scenario for tools/preview.py to turn into a GIF and contact sheet.</summary>
+    internal static class Preview
+    {
+        public static void Write(String outDir)
+        {
+            Directory.CreateDirectory(outDir);
+            const Int64 T0 = 100000;
+            var frames = new List<Object>();
+
+            void Scene(String name, Func<Double, (List<AgentRecord> recs, Show show)> at, Double from, Double to, Double fps)
+            {
+                var board = new Board();
+                for (var t = from; t < to; t += 1 / fps)
+                {
+                    var (recs, show) = at(t);
+                    board.Update(recs, (Int64)t);
+                    var keys = new List<Object>();
+                    for (var i = 0; i < 9; i++)
+                    {
+                        var f = KeyFace.Render(board.Tiles[i], 116, 116, t, show, i);
+                        var idx = frames.Count;
+                        var basePath = $"{name}_{idx:0000}_{i}";
+                        File.WriteAllBytes(Path.Combine(outDir, basePath + ".png"), f.Png);
+                        if (f.OverlayPng != null)
+                        {
+                            File.WriteAllBytes(Path.Combine(outDir, basePath + "_o.png"), f.OverlayPng);
+                        }
+
+                        keys.Add(new
+                        {
+                            png = basePath + ".png",
+                            overlay = f.OverlayPng != null ? basePath + "_o.png" : null,
+                            texts = f.Texts.Select(x => new { x.Text, x.X, x.Y, x.W, x.H, x.FontSize, color = new Int32[] { x.Color.R, x.Color.G, x.Color.B, x.Color.A } }),
+                        });
+                    }
+
+                    frames.Add(new { scene = name, t, keys });
+                }
+            }
+
+            AgentRecord R(String key, String tool, AgentState st, String project, Double since, String type = null, String sess = null, String detail = "", String ev = "", params Double[] beats)
+            {
+                var r = new AgentRecord
+                {
+                    Key = key, Tool = tool, State = st, Project = project, Since = (Int64)since, Ts = (Int64)since,
+                    IsSubagent = type != null, AgentType = type ?? "", Session = sess ?? key, Detail = detail, Event = ev,
+                };
+                r.Beats.AddRange(beats.Select(b => (Int64)b));
+                return r;
+            }
+
+            // Scene 1: a normal mixed board, 4 seconds.
+            Scene("board", t =>
+            {
+                var beatsA = Enumerable.Range(0, 30).Select(i => T0 - 60 + (i * 2.3)).Where(b => b <= t).ToArray();
+                var recs = new List<AgentRecord>
+                {
+                    R("s1", "claude", AgentState.Running, "myapp", T0 - 134, detail: "Bash", beats: beatsA),
+                    R("s1--a", "claude", AgentState.Running, "myapp", T0 - 41, "code-reviewer", "s1", beats: beatsA.Where((_, i) => i % 3 == 0).ToArray()),
+                    R("s2", "claude", AgentState.NeedsYou, "billing", T0 - 12, detail: "Bash", ev: "PermissionRequest"),
+                    R("s3", "codex", AgentState.Done, "api", T0 + 1.2, detail: "All tests pass"),
+                    R("s4", "agy", AgentState.Running, "web", T0 - 302, detail: "edit_file", beats: new[] { T0 - 90.0 }),
+                    R("s1--b", "claude", AgentState.NeedsYou, "myapp", T0 - 151, "migrator", "s1", "Write", "PermissionRequest"),
+                    R("s1--c", "claude", AgentState.Done, "myapp", T0 - 240, "test-runner", "s1"),
+                    R("s5", "codex", AgentState.Idle, "docs", T0 - 1200),
+                    R("s6", "claude", AgentState.Error, "infra", T0 - 30, detail: "rate_limit"),
+                    R("s7", "agy", AgentState.Running, "mobile", T0 - 20),
+                };
+                return (recs, null);
+            }, T0, T0 + 4, 10);
+
+            // Scenes 2–4: the shows, on a board where everyone is busy.
+            List<AgentRecord> Busy(Double t) => Enumerable.Range(0, 9).Select(i =>
+                R("b" + i, new[] { "claude", "codex", "agy" }[i % 3], AgentState.Running, new[] { "myapp", "api", "web", "infra", "docs", "billing", "mobile", "auth", "search" }[i],
+                  T0 - (40 * (i + 1)), i % 4 == 1 ? "explorer" : null, "b0", beats: Enumerable.Range(0, 20).Select(k => T0 - 30 + (k * (1.7 + (i * 0.2)))).Where(b => b <= t).ToArray())).ToList();
+
+            Scene("giant", t => (Busy(t), new Show(ShowKind.GiantCat, T0, 7.2, 7)), T0, T0 + 7.2, 12);
+            Scene("parade", t => (Busy(t), new Show(ShowKind.CatParade, T0, 6.6, 7)), T0, T0 + 6.6, 12);
+            Scene("star", t => (Busy(t), new Show(ShowKind.ShootingStar, T0, 2.8, 7)), T0, T0 + 2.8, 15);
+            Scene("confetti", t => (Busy(t).Select(r => { r.State = AgentState.Done; r.Since = (Int64)T0; return r; }).ToList(),
+                new Show(ShowKind.Confetti, T0, 4.2, 7)), T0, T0 + 4.2, 12);
+
+            File.WriteAllText(Path.Combine(outDir, "frames.json"), JsonSerializer.Serialize(frames));
+            Icon(Path.Combine(outDir, "icon.png"));
+            Console.WriteLine($"preview: {frames.Count} frames written to {outDir}");
+        }
+
+        /// <summary>The plugin icon: the napping cat on a dark rounded square.</summary>
+        public static void Icon(String path)
+        {
+            var c = new Canvas(256, 256);
+            c.Clear(new Rgba(0, 0, 0, 0));
+            c.FillRoundRect(8, 8, 240, 240, 48, Theme.Background);
+            c.StrokeRoundRect(14, 14, 228, 228, 42, 8, Theme.NeedsYou);
+            Whimsy.SleepingCat(c, 37, 46, 3.4, 1.3, false, Theme.NeedsYou);
+            File.WriteAllBytes(path, c.ToPng());
+        }
+    }
+}

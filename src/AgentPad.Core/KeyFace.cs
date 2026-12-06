@@ -1,0 +1,380 @@
+namespace AgentPad.Core
+{
+    using System;
+    using System.Collections.Generic;
+    using System.Linq;
+
+    /// <summary>A line of text to draw on top of the key image (centred in its box, like the SDK's DrawText).</summary>
+    public sealed record TextOp(String Text, Int32 X, Int32 Y, Int32 W, Int32 H, Rgba Color, Int32 FontSize);
+
+    public sealed class KeyFrame
+    {
+        public Byte[] Png { get; init; }
+        public List<TextOp> Texts { get; init; } = new List<TextOp>();
+
+        /// <summary>Drawn on top of the text, for shows that cross all nine keys. Null when no show is playing.</summary>
+        public Byte[] OverlayPng { get; init; }
+
+        /// <summary>True when the face changes faster than once a second and should be redrawn at the animation rate.</summary>
+        public Boolean Animated { get; init; }
+    }
+
+    public static class Theme
+    {
+        public static readonly Rgba Background = Rgba.Hex("#0B0B0C");
+        public static readonly Rgba Running = Rgba.Hex("#378ADD");
+        public static readonly Rgba NeedsYou = Rgba.Hex("#EF9F27");
+        public static readonly Rgba Urgent = Rgba.Hex("#E24B4A");
+        public static readonly Rgba Done = Rgba.Hex("#7DB83A");
+        public static readonly Rgba Idle = Rgba.Hex("#5F5E5A");
+        public static readonly Rgba Title = Rgba.Hex("#F2F2F2");
+        public static readonly Rgba Subtle = Rgba.Hex("#9A9A9A");
+        public static readonly Rgba Dim = Rgba.Hex("#2A2A2A");
+        public static readonly Rgba OnAmber = Rgba.Hex("#412402");
+        public static readonly Rgba OnRed = Rgba.Hex("#501313");
+
+        public static Rgba ToolColor(String tool) => tool switch
+        {
+            "claude" => Rgba.Hex("#D97757"),
+            "codex" => Rgba.Hex("#10A37F"),
+            "agy" or "antigravity" => Rgba.Hex("#A57CF0"),
+            "gemini" => Rgba.Hex("#4C8DF6"),
+            _ => Rgba.Hex("#888780"),
+        };
+
+        public static String ToolLetter(String tool) => tool switch
+        {
+            "claude" => "C",
+            "codex" => "X",
+            "agy" or "antigravity" => "A",
+            "gemini" => "G",
+            "" => "?",
+            _ => tool.Substring(0, 1).ToUpperInvariant(),
+        };
+    }
+
+    /// <summary>Draws one key. Pure function of (tile, size, wall-clock time), so it can be previewed and tested off-device.</summary>
+    public static class KeyFace
+    {
+        /// <summary>A needs-you key turns red and pulses faster after this long.</summary>
+        public const Double EscalateAfterSeconds = 120;
+
+        public static KeyFrame Render(Tile tile, Int32 width, Int32 height, Double nowSeconds, Show show = null, Int32 keyIndex = -1)
+        {
+            var frame = RenderBase(tile, width, height, nowSeconds);
+            if (show == null || !show.IsActive(nowSeconds))
+            {
+                return frame;
+            }
+
+            var overlay = new Canvas(width, height);
+            overlay.Clear(new Rgba(0, 0, 0, 0));
+            ShowRenderer.Draw(overlay, show, keyIndex, nowSeconds);
+            return new KeyFrame { Png = frame.Png, Texts = frame.Texts, OverlayPng = overlay.ToPng(), Animated = true };
+        }
+
+        private static KeyFrame RenderBase(Tile tile, Int32 width, Int32 height, Double nowSeconds)
+        {
+            var c = new Canvas(width, height);
+            c.Clear(Theme.Background);
+            var texts = new List<TextOp>();
+            var s = Math.Min(width, height) / 116.0;
+            var animated = false;
+
+            switch (tile.Kind)
+            {
+                case TileKind.Agent:
+                    animated = DrawAgent(c, texts, tile.Agent, s, nowSeconds);
+                    break;
+                case TileKind.Overflow:
+                    animated = DrawOverflow(c, texts, tile, s, nowSeconds);
+                    break;
+                default:
+                    c.StrokeRoundRect(2 * s, 2 * s, width - (4 * s), height - (4 * s), 10 * s, 1.2 * s, Theme.Dim.WithAlpha(0.6));
+                    break;
+            }
+
+            return new KeyFrame { Png = c.ToPng(), Texts = texts, Animated = animated };
+        }
+
+        private static Boolean DrawAgent(Canvas c, List<TextOp> texts, AgentRecord a, Double s, Double now)
+        {
+            Double W = c.Width, H = c.Height;
+            Double fx = 2 * s, fy = 2 * s, fw = W - (4 * s), fh = H - (4 * s), fr = 10 * s;
+            var inState = Math.Max(0, now - a.Since);
+            var animated = false;
+
+            if (a.IsSubagent && (a.State == AgentState.Done || a.State == AgentState.Error || a.State == AgentState.Idle))
+            {
+                c.Opacity = 1 - (0.65 * Math.Clamp(inState / SlotStore.SubagentDoneTtl.TotalSeconds, 0, 1));
+            }
+
+            // Frame and state treatment.
+            switch (a.State)
+            {
+                case AgentState.Running:
+                {
+                    c.StrokeRoundRect(fx, fy, fw, fh, fr, 2 * s, Theme.Running.WithAlpha(0.22));
+                    var head = (now * 0.45) % 1.0;
+                    c.Comet(fx, fy, fw, fh, fr, 3.2 * s, head, 0.28, Theme.Running);
+                    animated = true;
+                    break;
+                }
+
+                case AgentState.NeedsYou:
+                {
+                    var urgent = inState > EscalateAfterSeconds;
+                    var col = urgent ? Theme.Urgent : Theme.NeedsYou;
+                    var speed = urgent ? 7.0 : 3.2;
+                    var p = 0.5 + (0.5 * Math.Sin(now * speed));
+                    c.FillRoundRect(fx, fy, fw, fh, fr, col.WithAlpha(0.10 + (0.22 * p)));
+                    c.StrokeRoundRect(fx + (1.5 * s), fy + (1.5 * s), fw - (3 * s), fh - (3 * s), fr - s, 3 * s, col);
+                    animated = true;
+                    break;
+                }
+
+                case AgentState.Done:
+                    c.StrokeRoundRect(fx + s, fy + s, fw - (2 * s), fh - (2 * s), fr - s, 2 * s, Theme.Done);
+                    animated = inState < 1.6;
+                    break;
+
+                case AgentState.Error:
+                    c.StrokeRoundRect(fx + s, fy + s, fw - (2 * s), fh - (2 * s), fr - s, 2.5 * s, Theme.Urgent);
+                    animated = true;
+                    break;
+
+                default:
+                    c.StrokeRoundRect(fx + s, fy + s, fw - (2 * s), fh - (2 * s), fr - s, 1.5 * s, Theme.Dim);
+                    break;
+            }
+
+            // Tool badge, top left; sub-agents get a connector stub to show they hang off a session.
+            var tc = Theme.ToolColor(a.Tool);
+            c.FillCircle(17 * s, 17 * s, 9 * s, Rgba.Hex("#1C1C1E"));
+            c.StrokeCircle(17 * s, 17 * s, 9 * s, 1.6 * s, tc);
+            texts.Add(new TextOp(Theme.ToolLetter(a.Tool), (Int32)(8 * s), (Int32)(9 * s), (Int32)(18 * s), (Int32)(16 * s), Theme.Title, Font(11, s)));
+            if (a.IsSubagent)
+            {
+                c.Line(28 * s, 17 * s, 37 * s, 17 * s, 1.4 * s, Rgba.Hex("#6A6A6A"));
+                c.FillCircle(39 * s, 17 * s, 2.2 * s, Rgba.Hex("#6A6A6A"));
+            }
+
+            // Status glyph, top right.
+            DrawGlyph(c, texts, a, s, now, inState);
+
+            // Title + subtitle.
+            var boxW = (Int32)(W - (12 * s));
+            var titleFont = FitsAt(a.Title, boxW, Font(14, s)) ? Font(14, s) : Font(12, s);
+            var subFont = Font(11, s);
+            texts.Add(new TextOp(Fit(a.Title, boxW, titleFont), (Int32)(6 * s), (Int32)(33 * s), boxW, (Int32)(20 * s), Theme.Title, titleFont));
+            texts.Add(new TextOp(Fit(Subtitle(a), boxW, subFont), (Int32)(6 * s), (Int32)(54 * s), boxW, (Int32)(16 * s), SubtitleColor(a, inState), subFont));
+
+            // Bottom status bar.
+            DrawStatusBar(c, texts, a, s, now, inState);
+            return animated;
+        }
+
+        private static void DrawGlyph(Canvas c, List<TextOp> texts, AgentRecord a, Double s, Double now, Double inState)
+        {
+            var gx = c.Width - (19 * s);
+            var gy = 17 * s;
+            switch (a.State)
+            {
+                case AgentState.Done:
+                {
+                    // The checkmark draws itself once, over 0.6 s, when the agent finishes.
+                    var p = Math.Clamp(inState / 0.6, 0, 1);
+                    var p0 = (gx - (7 * s), gy);
+                    var p1 = (gx - (2 * s), gy + (5 * s));
+                    var p2 = (gx + (8 * s), gy - (7 * s));
+                    var pts = new List<(Double, Double)> { p0 };
+                    if (p < 0.35)
+                    {
+                        var q = p / 0.35;
+                        pts.Add((p0.Item1 + ((p1.Item1 - p0.Item1) * q), p0.Item2 + ((p1.Item2 - p0.Item2) * q)));
+                    }
+                    else
+                    {
+                        var q = (p - 0.35) / 0.65;
+                        pts.Add(p1);
+                        pts.Add((p1.Item1 + ((p2.Item1 - p1.Item1) * q), p1.Item2 + ((p2.Item2 - p1.Item2) * q)));
+                    }
+
+                    c.Polyline(pts, 3.2 * s, Theme.Done);
+                    break;
+                }
+
+                case AgentState.NeedsYou:
+                {
+                    var col = inState > EscalateAfterSeconds ? Theme.Urgent : Theme.NeedsYou;
+                    c.FillCircle(gx, gy, 8 * s, col);
+                    texts.Add(new TextOp("!", (Int32)(gx - (8 * s)), (Int32)(gy - (8 * s)), (Int32)(16 * s), (Int32)(16 * s),
+                        inState > EscalateAfterSeconds ? Theme.OnRed : Theme.OnAmber, Font(12, s)));
+                    break;
+                }
+
+                case AgentState.Error:
+                    c.StrokeCircle(gx, gy, 7.5 * s, 2 * s, Theme.Urgent);
+                    c.Line(gx - (3.5 * s), gy - (3.5 * s), gx + (3.5 * s), gy + (3.5 * s), 2 * s, Theme.Urgent);
+                    c.Line(gx - (3.5 * s), gy + (3.5 * s), gx + (3.5 * s), gy - (3.5 * s), 2 * s, Theme.Urgent);
+                    break;
+
+                case AgentState.Running:
+                {
+                    // Three dots that light in sequence.
+                    for (var i = 0; i < 3; i++)
+                    {
+                        var phase = ((now * 2.2) - (i * 0.33)) % 1.0;
+                        var lit = phase < 0 ? 0 : Math.Max(0, 1 - (phase * 2.5));
+                        c.FillCircle(gx - (7 * s) + (i * 7 * s), gy, 2.3 * s, Theme.Running.WithAlpha(0.3 + (0.7 * lit)));
+                    }
+
+                    break;
+                }
+            }
+        }
+
+        private static void DrawStatusBar(Canvas c, List<TextOp> texts, AgentRecord a, Double s, Double now, Double inState)
+        {
+            Double W = c.Width;
+            var small = Font(10, s);
+            switch (a.State)
+            {
+                case AgentState.Running:
+                {
+                    // Campfire: the flames grow with each tool call and die to embers when nothing happens.
+                    // A low fire on a running agent = probably stuck.
+                    Whimsy.Campfire(c, 36, 101, s, now, Whimsy.Heat(a.Beats, now), a.Beats);
+                    texts.Add(new TextOp(Clock(inState), (Int32)(W - (48 * s)), (Int32)(88 * s), (Int32)(42 * s), (Int32)(16 * s), Rgba.Hex("#BBBBBB"), Font(11, s)));
+                    break;
+                }
+
+                case AgentState.NeedsYou:
+                {
+                    // A cat naps while the agent waits on you. Leave it too long and the cat wakes up.
+                    var urgent = inState > EscalateAfterSeconds;
+                    Whimsy.SleepingCat(c, 30, 96, s, now, urgent, urgent ? Theme.Urgent : Theme.NeedsYou);
+                    texts.Add(new TextOp(Clock(inState), (Int32)(W - (48 * s)), (Int32)(88 * s), (Int32)(42 * s), (Int32)(16 * s),
+                        urgent ? Theme.Urgent : Theme.NeedsYou, Font(11, s)));
+                    break;
+                }
+
+                case AgentState.Done:
+                    c.FillRoundRect(10 * s, 98 * s, W - (20 * s), 5 * s, 2.5 * s, Theme.Done);
+                    texts.Add(new TextOp("done " + Ago(inState), (Int32)(6 * s), (Int32)(78 * s), (Int32)(W - (12 * s)), (Int32)(16 * s), Theme.Subtle, small));
+                    Whimsy.Sparkles(c, W - (19 * s), 17 * s, s, inState);
+                    break;
+
+                case AgentState.Error:
+                    c.FillRoundRect(10 * s, 98 * s, W - (20 * s), 5 * s, 2.5 * s, Theme.Urgent);
+                    texts.Add(new TextOp("stopped " + Ago(inState), (Int32)(6 * s), (Int32)(78 * s), (Int32)(W - (12 * s)), (Int32)(16 * s), Theme.Subtle, small));
+                    Whimsy.Smoke(c, W - (19 * s), 12 * s, s, now);
+                    break;
+
+                default:
+                    c.FillRoundRect(10 * s, 98 * s, W - (20 * s), 5 * s, 2.5 * s, Theme.Dim);
+                    texts.Add(new TextOp("idle " + Ago(inState), (Int32)(6 * s), (Int32)(78 * s), (Int32)(W - (12 * s)), (Int32)(16 * s), Theme.Idle, small));
+                    break;
+            }
+        }
+
+        private static Boolean DrawOverflow(Canvas c, List<TextOp> texts, Tile tile, Double s, Double now)
+        {
+            Double W = c.Width, H = c.Height;
+            var waiting = tile.Hidden.Any(r => r.State == AgentState.NeedsYou);
+            if (waiting)
+            {
+                var p = 0.5 + (0.5 * Math.Sin(now * 3.2));
+                c.StrokeRoundRect(3.5 * s, 3.5 * s, W - (7 * s), H - (7 * s), 9 * s, 3 * s, Theme.NeedsYou.WithAlpha(0.4 + (0.6 * p)));
+            }
+            else
+            {
+                c.StrokeRoundRect(3 * s, 3 * s, W - (6 * s), H - (6 * s), 9 * s, 1.5 * s, Rgba.Hex("#3A3A3A"));
+            }
+
+            if (tile.OnLaterPage)
+            {
+                texts.Add(new TextOp("back", 0, (Int32)(30 * s), (Int32)W, (Int32)(30 * s), Theme.Title, Font(20, s)));
+                texts.Add(new TextOp("to first page", 0, (Int32)(64 * s), (Int32)W, (Int32)(16 * s), Theme.Subtle, Font(10, s)));
+                return waiting;
+            }
+
+            texts.Add(new TextOp("+" + tile.Hidden.Count, 0, (Int32)(24 * s), (Int32)W, (Int32)(38 * s), Theme.Title, Font(28, s)));
+            var dots = tile.Hidden.Take(4).ToList();
+            var dx = 14 * s;
+            var startX = (W / 2) - ((dots.Count - 1) * dx / 2);
+            for (var i = 0; i < dots.Count; i++)
+            {
+                c.FillCircle(startX + (i * dx), 76 * s, 4.5 * s, StateColor(dots[i].State));
+            }
+
+            texts.Add(new TextOp(waiting ? "one needs you" : "more agents", 0, (Int32)(88 * s), (Int32)W, (Int32)(16 * s),
+                waiting ? Theme.NeedsYou : Theme.Subtle, Font(10, s)));
+            return waiting;
+        }
+
+        public static Rgba StateColor(AgentState st) => st switch
+        {
+            AgentState.NeedsYou => Theme.NeedsYou,
+            AgentState.Error => Theme.Urgent,
+            AgentState.Running => Theme.Running,
+            AgentState.Done => Theme.Done,
+            _ => Theme.Idle,
+        };
+
+        public static String Subtitle(AgentRecord a)
+        {
+            if (a.State == AgentState.NeedsYou)
+            {
+                return a.Event == "PermissionRequest" && a.Detail.Length > 0 ? "Allow? " + a.Detail : (a.Detail.Length > 0 ? a.Detail : "needs you");
+            }
+
+            if (a.IsSubagent)
+            {
+                return a.Project;
+            }
+
+            return a.State switch
+            {
+                AgentState.Running => a.Detail.Length > 0 ? a.Detail : "working",
+                AgentState.Done => a.Detail.Length > 0 ? a.Detail : "your turn",
+                AgentState.Error => a.Detail.Length > 0 ? a.Detail : "error",
+                _ => "idle",
+            };
+        }
+
+        private static Rgba SubtitleColor(AgentRecord a, Double inState) => a.State switch
+        {
+            AgentState.NeedsYou => inState > EscalateAfterSeconds ? Theme.Urgent : Theme.NeedsYou,
+            AgentState.Error => Theme.Urgent,
+            _ => Theme.Subtle,
+        };
+
+        private static Int32 Font(Int32 px, Double s) => Math.Max(8, (Int32)Math.Round(px * s));
+
+        // Average glyph width as a share of font size. Deliberately generous: the keypad's font isn't known in advance.
+        private const Double GlyphWidth = 0.64;
+
+        private static Boolean FitsAt(String text, Int32 boxWidth, Int32 fontSize) => (text ?? "").Length * fontSize * GlyphWidth <= boxWidth;
+
+        /// <summary>DrawText clips instead of wrapping, so trim to fit with an ellipsis (approximate glyph width).</summary>
+        public static String Fit(String text, Int32 boxWidth, Int32 fontSize)
+        {
+            text = (text ?? "").Replace('\n', ' ').Trim();
+            var max = Math.Max(3, (Int32)(boxWidth / (fontSize * GlyphWidth)));
+            return text.Length <= max ? text : text.Substring(0, max - 1).TrimEnd() + "…";
+        }
+
+        public static String Clock(Double seconds)
+        {
+            var t = (Int64)Math.Max(0, seconds);
+            return t < 3600 ? $"{t / 60}:{t % 60:00}" : $"{t / 3600}h{t % 3600 / 60:00}";
+        }
+
+        public static String Ago(Double seconds)
+        {
+            var t = (Int64)Math.Max(0, seconds);
+            return t < 60 ? "just now" : t < 3600 ? $"{t / 60}m ago" : $"{t / 3600}h ago";
+        }
+    }
+}

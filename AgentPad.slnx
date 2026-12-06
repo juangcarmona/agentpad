@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/AgentPad.Core/AgentPad.Core.csproj" />
+    <Project Path="src/AgentPadPlugin/AgentPadPlugin.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/AgentPad.Tests/AgentPad.Tests.csproj" />
+  </Folder>
+</Solution>
