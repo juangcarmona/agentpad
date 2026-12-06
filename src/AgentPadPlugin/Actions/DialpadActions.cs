@@ -153,10 +153,10 @@ namespace Loupedeck.AgentPadPlugin
             var hasQ = AgentPadPlugin.Hub.HasActiveQuestion;
             return Tail(actionParameter) switch
             {
-                "confirm" => FaceDrawer.Label(imageSize, "OK", hasQ ? "pick option" : "focus", Theme.Running, hasQ),
-                "recommended" => FaceDrawer.Label(imageSize, "REC", hasQ ? "accept ★" : "waiting", Rgba.Hex("#34D399"), hasQ || AgentPadPlugin.Hub.WaitingCount > 0),
-                "mode" => FaceDrawer.Label(imageSize, st.Mode, "autonomy", Theme.NeedsYou, st.Mode != "standard"),
-                _ => FaceDrawer.Label(imageSize, st.Effort, "effort", Rgba.Hex("#A57CF0"), st.Effort != "balanced"),
+                "confirm" => FaceDrawer.Control(imageSize, ControlDeck.ConfirmChoice(hasQ)),
+                "recommended" => FaceDrawer.Control(imageSize, ControlDeck.AcceptRecommended(hasQ, AgentPadPlugin.Hub.WaitingCount)),
+                "mode" => FaceDrawer.Control(imageSize, ControlDeck.Autonomy(st.Mode)),
+                _ => FaceDrawer.Control(imageSize, ControlDeck.Effort(st.Effort)),
             };
         }
 

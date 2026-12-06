@@ -4,7 +4,7 @@ namespace Loupedeck.AgentPadPlugin
 
     using AgentPad.Core;
 
-    /// <summary>Jumps to the next agent waiting on you (longest wait first). Shows how many are waiting.</summary>
+    /// <summary>Jumps to the next agent waiting on you (longest wait first). Shows queue + running summary.</summary>
     public class NextWaitingCommand : PluginDynamicCommand
     {
         public NextWaitingCommand()
@@ -12,16 +12,14 @@ namespace Loupedeck.AgentPadPlugin
         {
             this.SetWidget(true);
             AgentPadPlugin.Hub.WaitingChanged += () => this.ActionImageChanged();
+            AgentPadPlugin.Hub.SummaryChanged += () => this.ActionImageChanged();
         }
 
         protected override void RunCommand(String actionParameter) => AgentPadPlugin.Hub.FocusNextWaiting();
 
         protected override String GetCommandDisplayName(String actionParameter, PluginImageSize imageSize) => "";
 
-        protected override BitmapImage GetCommandImage(String actionParameter, PluginImageSize imageSize)
-        {
-            var n = AgentPadPlugin.Hub.WaitingCount;
-            return FaceDrawer.Label(imageSize, n.ToString(), "waiting", Theme.NeedsYou, n > 0);
-        }
+        protected override BitmapImage GetCommandImage(String actionParameter, PluginImageSize imageSize) =>
+            FaceDrawer.Control(imageSize, ControlDeck.Waiting(AgentPadPlugin.Hub.Summary));
     }
 }

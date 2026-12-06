@@ -169,10 +169,10 @@ def main() -> int:
             control(2, press="$AgentPad___Loupedeck.AgentPadPlugin.ClearFinishedCommand"),
             control(3, press="$AgentPad___Loupedeck.AgentPadPlugin.DialpadButtonCommand___mode"),
             control(4, press="$AgentPad___Loupedeck.AgentPadPlugin.DialpadButtonCommand___effort"),
-            control(5, press="$AgentPad___Loupedeck.AgentPadPlugin.SetupHooksCommand"),
-            control(6, press="$AgentPad___Loupedeck.AgentPadPlugin.PlayShowCommand___giant"),
-            control(7, press="$AgentPad___Loupedeck.AgentPadPlugin.PlayShowCommand___parade"),
-            control(8, press="$AgentPad___Loupedeck.AgentPadPlugin.PlayShowCommand___confetti"),
+            control(5, press="$AgentPad___Loupedeck.AgentPadPlugin.IdleShowsCommand"),
+            control(6, press="$AgentPad___Loupedeck.AgentPadPlugin.MotionCommand"),
+            control(7, press="$AgentPad___Loupedeck.AgentPadPlugin.SetupHooksCommand"),
+            control(8, press="$AgentPad___Loupedeck.AgentPadPlugin.PlayShowCommand___giant"),
         ],
     )
 

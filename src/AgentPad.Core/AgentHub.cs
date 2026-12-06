@@ -4,7 +4,9 @@ namespace AgentPad.Core
     using System.Collections.Generic;
     using System.IO;
     using System.Linq;
+    using System.Text;
     using System.Text.Json;
+    using System.Text.Json.Nodes;
     using System.Threading;
     using System.Threading.Tasks;
 
@@ -14,7 +16,8 @@ namespace AgentPad.Core
         Boolean UrgentWaiting,
         Int32 Done,
         Boolean HasQuestion,
-        String ActiveLabel);
+        String ActiveLabel,
+        Int32 Clearable = 0);
 
     /// <summary>
     /// Owns the live state: watches the status and question folders, keeps the board, prompt deck,
@@ -32,11 +35,14 @@ namespace AgentPad.Core
         private readonly Boolean[] _animated = new Boolean[Board.Keys];
         private readonly String[] _signatures = new String[Board.Keys];
         private readonly Func<Double> _clock;
+        private readonly Func<Double> _idleSeconds;
+        private readonly String _rootDir;
         private readonly IReadOnlyList<LauncherSpec> _launchers;
         private Timer _refreshTimer;
         private Timer _animTimer;
         private FileSystemWatcher _watcher;
         private FileSystemWatcher _promptWatcher;
+        private FileSystemWatcher _configWatcher;
         private Int32 _pendingRefresh;
         private Int32 _inRefresh;
         private Int32 _inAnimTick;
@@ -48,14 +54,21 @@ namespace AgentPad.Core
         private Int64 _scrubFocusSeq;
         private WorkspaceSummary _summary;
 
-        public AgentHub(SlotStore store = null, Func<Double> clock = null, PromptStore prompts = null, SteeringStore steering = null)
+        public AgentHub(
+            SlotStore store = null,
+            Func<Double> clock = null,
+            PromptStore prompts = null,
+            SteeringStore steering = null,
+            Func<Double> idleSeconds = null,
+            PadSettings settings = null)
         {
             this._store = store ?? new SlotStore(SlotStore.DefaultDir);
-            var rootDir = Path.GetDirectoryName(this._store.Directory);
+            this._rootDir = Path.GetDirectoryName(this._store.Directory);
             this._clock = clock ?? (() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0);
-            this._prompts = prompts ?? new PromptStore(rootDir, () => (Int64)this._clock());
-            this._steering = steering ?? new SteeringStore(rootDir);
-            this.Settings = PadSettings.Load();
+            this._idleSeconds = idleSeconds ?? SystemIdle.GetIdleSeconds;
+            this._prompts = prompts ?? new PromptStore(this._rootDir, () => (Int64)this._clock());
+            this._steering = steering ?? new SteeringStore(this._rootDir);
+            this.Settings = settings ?? PadSettings.Load(this._rootDir);
             this._launchers = this.Settings.Launchpad ? Launchpad.Resolve(this.Settings.Launchers) : null;
         }
 
@@ -116,6 +129,7 @@ namespace AgentPad.Core
 
             this._watcher = TryWatch(this._store.Directory);
             this._promptWatcher = TryWatch(this._prompts.QuestionsDir);
+            this._configWatcher = this.TryWatchConfig();
         }
 
         private void StartAnimTimer()
@@ -162,6 +176,56 @@ namespace AgentPad.Core
             this._watcher = null;
             this._promptWatcher?.Dispose();
             this._promptWatcher = null;
+            this._configWatcher?.Dispose();
+            this._configWatcher = null;
+        }
+
+        private FileSystemWatcher TryWatchConfig()
+        {
+            try
+            {
+                if (String.IsNullOrEmpty(this._rootDir) || !Directory.Exists(this._rootDir))
+                {
+                    return null;
+                }
+
+                var w = new FileSystemWatcher(this._rootDir, "config.json")
+                {
+                    NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite,
+                    EnableRaisingEvents = true,
+                };
+                void Reload(Object s, FileSystemEventArgs e)
+                {
+                    var fresh = PadSettings.Load(this._rootDir);
+                    var timerChanged = false;
+                    lock (this._gate)
+                    {
+                        timerChanged = this.Settings.Animations != fresh.Animations || this.Settings.Fps != fresh.Fps;
+                        this.Settings.Animations = fresh.Animations;
+                        this.Settings.Fps = fresh.Fps;
+                        this.Settings.Shows = fresh.Shows;
+                        this.Settings.IdleShows = fresh.IdleShows;
+                        this.Settings.IdleSeconds = fresh.IdleSeconds;
+                    }
+
+                    if (timerChanged)
+                    {
+                        this.StartAnimTimer();
+                    }
+
+                    this.RefreshSoon();
+                    this.SteeringChanged?.Invoke();
+                }
+
+                w.Changed += Reload;
+                w.Created += Reload;
+                w.Renamed += (_, e) => Reload(null, e);
+                return w;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
         }
 
         public void Dispose() => this.Stop();
@@ -220,7 +284,12 @@ namespace AgentPad.Core
 
                 if (this.Settings.Shows && activeQ == null)
                 {
-                    this._choreographer.Update(this._board.Tiles, now);
+                    this._choreographer.Update(
+                        this._board.Tiles,
+                        now,
+                        this.Settings.IdleShows,
+                        this._idleSeconds(),
+                        this.Settings.IdleSeconds);
                 }
 
                 var showActive = activeQ == null && this._choreographer.Current?.IsActive(now) == true;
@@ -243,6 +312,7 @@ namespace AgentPad.Core
                 var waitingRecords = records.Where(r => r.State == AgentState.NeedsYou).ToList();
                 var runningRecords = records.Where(r => r.State == AgentState.Running).ToList();
                 var doneCount = records.Count(r => r.State == AgentState.Done);
+                var clearableCount = records.Count(r => r.State == AgentState.Done || r.State == AgentState.Idle || r.State == AgentState.Error);
                 var urgentWaiting = waitingRecords.Any(r => (now - r.Since) > KeyFace.EscalateAfterSeconds);
                 waiting = waitingRecords.Count + questions.Count;
 
@@ -260,7 +330,8 @@ namespace AgentPad.Core
                     urgentWaiting,
                     doneCount,
                     activeQ != null,
-                    activeLabel);
+                    activeLabel,
+                    clearableCount);
 
                 if (!nextSummary.Equals(this._summary))
                 {
@@ -364,9 +435,24 @@ namespace AgentPad.Core
             try
             {
                 Boolean showOn;
+                var cancelledIdle = false;
                 lock (this._gate)
                 {
-                    showOn = this._activeQuestionId == null && this._choreographer.Current?.IsActive(this._clock()) == true;
+                    if (this._choreographer.IsIdleShowActive && this._choreographer.CancelIfUserActive(this._idleSeconds()))
+                    {
+                        cancelledIdle = true;
+                        showOn = false;
+                    }
+                    else
+                    {
+                        showOn = this._activeQuestionId == null && this._choreographer.Current?.IsActive(this._clock()) == true;
+                    }
+                }
+
+                if (cancelledIdle)
+                {
+                    this.Refresh();
+                    return;
                 }
 
                 for (var i = 0; i < Board.Keys; i++)
@@ -625,6 +711,58 @@ namespace AgentPad.Core
             return steps[idx] == 0 ? "calm" : steps[idx] + " fps";
         }
 
+        /// <summary>Steps keypad motion speed with wraparound (for single-button keypad tapping).</summary>
+        public String CycleCalmFps()
+        {
+            Int32[] order = { 10, 20, 30, 0, 6 };
+            var cur = !this.Settings.Animations ? 0 : this.Settings.Fps;
+            var best = 0;
+            for (var i = 0; i < order.Length; i++)
+            {
+                if (Math.Abs(order[i] - cur) < Math.Abs(order[best] - cur))
+                {
+                    best = i;
+                }
+            }
+
+            var next = order[(best + 1) % order.Length];
+            lock (this._gate)
+            {
+                if (next == 0)
+                {
+                    this.Settings.Animations = false;
+                }
+                else
+                {
+                    this.Settings.Animations = true;
+                    this.Settings.Fps = next;
+                }
+
+                this.Settings.Save(this._rootDir);
+            }
+
+            this.StartAnimTimer();
+            this.Refresh();
+            this.SteeringChanged?.Invoke();
+            return next == 0 ? "calm" : next + " fps";
+        }
+
+        /// <summary>Toggles automatic George &amp; Willow visits when the computer is idle and saves to config.json.</summary>
+        public Boolean ToggleIdleShows()
+        {
+            Boolean enabled;
+            lock (this._gate)
+            {
+                this.Settings.IdleShows = !this.Settings.IdleShows;
+                enabled = this.Settings.IdleShows;
+                this.Settings.Save(this._rootDir);
+            }
+
+            this.Refresh();
+            this.SteeringChanged?.Invoke();
+            return enabled;
+        }
+
         public Boolean FocusNextWaiting()
         {
             QuestionPrompt q = null;
@@ -674,6 +812,7 @@ namespace AgentPad.Core
             }
 
             this.Refresh();
+            this.SteeringChanged?.Invoke();
             return n;
         }
 
@@ -683,6 +822,8 @@ namespace AgentPad.Core
             {
                 this._choreographer.Play(kind, this._clock());
             }
+
+            this.Refresh();
         }
 
         private static void Focus(AgentRecord a)
@@ -707,21 +848,29 @@ namespace AgentPad.Core
 
     public sealed class PadSettings
     {
+        private static readonly JsonSerializerOptions PrettyJson = new() { WriteIndented = true, NewLine = "\n" };
+
         public Int32 Fps { get; set; } = 10;
         public Boolean Animations { get; set; } = true;
         public Boolean Shows { get; set; } = true;
+        public Boolean IdleShows { get; set; } = true;
+        public Int32 IdleSeconds { get; set; } = 120;
         public Boolean Launchpad { get; set; } = true;
         public String LaunchpadCwd { get; set; } = "";
         public List<String> Launchers { get; set; }
 
-        public static PadSettings Load()
+        public static String DefaultRoot =>
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".agentboard");
+
+        public static PadSettings Load(String rootDir = null)
         {
             try
             {
-                var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".agentboard", "config.json");
+                var root = String.IsNullOrEmpty(rootDir) ? DefaultRoot : rootDir;
+                var path = Path.Combine(root, "config.json");
                 if (File.Exists(path))
                 {
-                    return JsonSerializer.Deserialize<PadSettings>(File.ReadAllText(path),
+                    return JsonSerializer.Deserialize<PadSettings>(File.ReadAllText(path, Encoding.UTF8),
                         new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? new PadSettings();
                 }
             }
@@ -730,6 +879,46 @@ namespace AgentPad.Core
             }
 
             return new PadSettings();
+        }
+
+        public void Save(String rootDir = null)
+        {
+            try
+            {
+                var root = String.IsNullOrEmpty(rootDir) ? DefaultRoot : rootDir;
+                if (String.IsNullOrEmpty(root))
+                {
+                    return;
+                }
+
+                Directory.CreateDirectory(root);
+                var path = Path.Combine(root, "config.json");
+                JsonObject obj = null;
+                if (File.Exists(path))
+                {
+                    try
+                    {
+                        obj = JsonNode.Parse(File.ReadAllText(path, Encoding.UTF8)) as JsonObject;
+                    }
+                    catch (Exception)
+                    {
+                    }
+                }
+
+                obj ??= new JsonObject();
+                obj["fps"] = this.Fps;
+                obj["animations"] = this.Animations;
+                obj["shows"] = this.Shows;
+                obj["idleShows"] = this.IdleShows;
+                obj["idleSeconds"] = Math.Max(15, this.IdleSeconds);
+
+                var tmp = path + ".tmp." + Guid.NewGuid().ToString("N");
+                File.WriteAllText(tmp, obj.ToJsonString(PrettyJson) + "\n", new UTF8Encoding(false));
+                File.Move(tmp, path, overwrite: true);
+            }
+            catch (Exception)
+            {
+            }
         }
     }
 }

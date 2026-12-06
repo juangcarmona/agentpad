@@ -47,9 +47,9 @@ namespace Loupedeck.AgentPadPlugin
             list.Add(this.CreateCommandName("clear_done"));
             list.Add(this.CreateCommandName("cycle_mode"));
             list.Add(this.CreateCommandName("cycle_effort"));
+            list.Add(this.CreateCommandName("toggle_idle"));
+            list.Add(this.CreateCommandName("cycle_motion"));
             list.Add(this.CreateCommandName("setup_hooks"));
-            list.Add(this.CreateCommandName("show_giant"));
-            list.Add(this.CreateCommandName("show_confetti"));
             list.Add(this.CreateCommandName("exit"));
             this._actions = list.ToArray();
 
@@ -65,6 +65,11 @@ namespace Loupedeck.AgentPadPlugin
                 if (this._isLoaded && this.Plugin != null)
                 {
                     this.RefreshClosedEntryButton();
+                    if (this._isOpen)
+                    {
+                        this.CommandImageChanged("next_waiting");
+                        this.CommandImageChanged("clear_done");
+                    }
                 }
             };
             this._onWaitingChanged = () =>
@@ -81,6 +86,9 @@ namespace Loupedeck.AgentPadPlugin
                 {
                     this.CommandImageChanged("cycle_mode");
                     this.CommandImageChanged("cycle_effort");
+                    this.CommandImageChanged("toggle_idle");
+                    this.CommandImageChanged("cycle_motion");
+                    this.CommandImageChanged("clear_done");
                     this.CommandImageChanged("accept_rec");
                 }
             };
@@ -209,22 +217,24 @@ namespace Loupedeck.AgentPadPlugin
             }
 
             var st = AgentPadPlugin.Hub.CurrentSteering;
+            var cfg = AgentPadPlugin.Hub.Settings;
+            var sum = AgentPadPlugin.Hub.Summary;
             var hasQ = AgentPadPlugin.Hub.HasActiveQuestion;
             var waiting = AgentPadPlugin.Hub.WaitingCount;
             return param switch
             {
-                "next_waiting" => FaceDrawer.Label(imageSize, waiting > 0 ? waiting.ToString() : "0", waiting == 1 ? "needs you" : "waiting", Theme.NeedsYou, waiting > 0),
-                "accept_rec" => FaceDrawer.Label(imageSize, "REC", hasQ ? "accept" : "waiting", Rgba.Hex("#34D399"), hasQ || waiting > 0),
-                "clear_done" => FaceDrawer.Label(imageSize, "clear", "finished", Theme.Done, false),
-                "cycle_mode" => FaceDrawer.Label(imageSize, st.Mode, "autonomy", Theme.NeedsYou, st.Mode != "standard"),
-                "cycle_effort" => FaceDrawer.Label(imageSize, st.Effort, "effort", Rgba.Hex("#A57CF0"), st.Effort != "balanced"),
-                "setup_hooks" => PluginProvisioner.LastSetupTargetCount >= 0
-                    ? FaceDrawer.Label(imageSize, "READY", PluginProvisioner.LastSetupTargetCount > 0 ? $"{PluginProvisioner.LastSetupTargetCount} wired" : "bin ready", Theme.Done, true)
-                    : FaceDrawer.Label(imageSize, "SETUP", "hooks + mcp", Rgba.Hex("#38BDF8"), false),
-                "show_giant" => FaceDrawer.Label(imageSize, "GEORGE", "9 keys", Theme.NeedsYou, false),
-                "show_parade" => FaceDrawer.Label(imageSize, "George", "& Willow", Theme.NeedsYou, false),
-                "show_confetti" => FaceDrawer.Label(imageSize, "party", "show", Theme.Done, false),
-                "exit" => FaceDrawer.Label(imageSize, "EXIT", "hold any key", Theme.Title, false),
+                "next_waiting" => FaceDrawer.Control(imageSize, ControlDeck.Waiting(sum)),
+                "accept_rec" => FaceDrawer.Control(imageSize, ControlDeck.AcceptRecommended(hasQ, waiting)),
+                "clear_done" => FaceDrawer.Control(imageSize, ControlDeck.ClearFinished(sum.Clearable)),
+                "cycle_mode" => FaceDrawer.Control(imageSize, ControlDeck.Autonomy(st.Mode)),
+                "cycle_effort" => FaceDrawer.Control(imageSize, ControlDeck.Effort(st.Effort)),
+                "toggle_idle" => FaceDrawer.Control(imageSize, ControlDeck.IdleCats(cfg.IdleShows, cfg.IdleSeconds)),
+                "cycle_motion" => FaceDrawer.Control(imageSize, ControlDeck.Motion(cfg.Animations, cfg.Fps)),
+                "setup_hooks" => FaceDrawer.Control(imageSize, ControlDeck.SetupHooks(PluginProvisioner.LastSetupTargetCount)),
+                "show_giant" => FaceDrawer.Control(imageSize, ControlDeck.ShowPreview("giant")),
+                "show_parade" => FaceDrawer.Control(imageSize, ControlDeck.ShowPreview("parade")),
+                "show_confetti" => FaceDrawer.Control(imageSize, ControlDeck.ShowPreview("confetti")),
+                "exit" => FaceDrawer.Control(imageSize, ControlDeck.ExitWorkspace()),
                 _ => FaceDrawer.Draw(KeyFace.Render(Tile.Empty, w, h, 0), w, h),
             };
         }
@@ -312,6 +322,12 @@ namespace Loupedeck.AgentPadPlugin
                     break;
                 case "cycle_effort":
                     AgentPadPlugin.Hub.StepEffort(1);
+                    break;
+                case "toggle_idle":
+                    AgentPadPlugin.Hub.ToggleIdleShows();
+                    break;
+                case "cycle_motion":
+                    AgentPadPlugin.Hub.CycleCalmFps();
                     break;
                 case "setup_hooks":
                     PluginProvisioner.SetupHooksAndProfiles();

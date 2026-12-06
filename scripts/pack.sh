@@ -61,7 +61,8 @@ chmod 755 "$MAC_STAGE/hooks/agent-status" "$MAC_STAGE/hooks/agentpad" "$MAC_STAG
 cp scripts/install.sh scripts/demo.sh "$MAC_STAGE/scripts/"
 chmod 755 "$MAC_STAGE/scripts/install.sh" "$MAC_STAGE/scripts/demo.sh"
 cp docs/AGENT_INSTRUCTIONS.md "$MAC_STAGE/docs/"
-cp README.md LICENSE AGENTS.md llms.txt "$MAC_STAGE/"
+cp README.md LICENSE AGENTS.md llms.txt uninstall.sh "$MAC_STAGE/"
+chmod 755 "$MAC_STAGE/uninstall.sh"
 
 TARBALL="$DIST_DIR/agentpad-macos.tar.gz"
 COPYFILE_DISABLE=1 tar -C "$DIST_DIR" -czf "$TARBALL" "agentpad-$VERSION"
@@ -75,7 +76,7 @@ cp profiles/AgentPad-Keypad.lp5 profiles/AgentPad-Dialpad.lp5 "$WIN_STAGE/profil
 cp hooks/agent-status.ps1 hooks/agentpad.ps1 hooks/agentpad.cmd hooks/agentpad-mcp.py "$WIN_STAGE/hooks/"
 cp scripts/install.ps1 "$WIN_STAGE/scripts/"
 cp docs/AGENT_INSTRUCTIONS.md "$WIN_STAGE/docs/"
-cp README.md LICENSE AGENTS.md llms.txt "$WIN_STAGE/"
+cp README.md LICENSE AGENTS.md llms.txt uninstall.ps1 "$WIN_STAGE/"
 
 WINZIP="$DIST_DIR/agentpad-windows.zip"
 (cd "$DIST_DIR" && zip -qr "$WINZIP" "agentpad-$VERSION-windows")

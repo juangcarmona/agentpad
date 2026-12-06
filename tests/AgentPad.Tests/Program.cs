@@ -29,9 +29,11 @@ namespace AgentPad.Tests
             Run(nameof(OldSessionResultTurnsIdle), OldSessionResultTurnsIdle);
             Run(nameof(StoreReadsAndDeletesFiles), StoreReadsAndDeletesFiles);
             Run(nameof(HeatTracksActivity), HeatTracksActivity);
-            Run(nameof(ConfettiWhenEverythingFinishes), ConfettiWhenEverythingFinishes);
-            Run(nameof(BusyShowsOnlyWhenAllBusy), BusyShowsOnlyWhenAllBusy);
+            Run(nameof(ParadeRunsWhenJobFinishes), ParadeRunsWhenJobFinishes);
+            Run(nameof(GiantCatRandomlyAppearsWhenJobsRunning), GiantCatRandomlyAppearsWhenJobsRunning);
+            Run(nameof(IdleComputerShowsPlayAndSnapBackOnInput), IdleComputerShowsPlayAndSnapBackOnInput);
             Run(nameof(NoShowWhileSomethingWaits), NoShowWhileSomethingWaits);
+            Run(nameof(ControlDeckRendersAllCardsAtEverySize), ControlDeckRendersAllCardsAtEverySize);
             Run(nameof(RendersEveryStateAtEverySize), RendersEveryStateAtEverySize);
             Run(nameof(PngIsValid), PngIsValid);
             Run(nameof(AnimatedFlagMatchesState), AnimatedFlagMatchesState);
@@ -246,53 +248,125 @@ namespace AgentPad.Tests
             Assert(busy > 0.85 && quiet < 0.2 && none < busy, $"busy {busy:0.00} quiet {quiet:0.00} none {none:0.00}");
         }
 
-        private static void ConfettiWhenEverythingFinishes()
+        private static void ParadeRunsWhenJobFinishes()
         {
             var ch = new Choreographer(1);
             var b = new Board();
             b.Update(new[] { A("a", AgentState.Running), A("b", AgentState.Running) }, 1000);
             ch.Update(b.Tiles, 1000);
-            Assert(ch.Current == null, "no show while running");
-            b.Update(new[] { A("a", AgentState.Done), A("b", AgentState.Done) }, 1001);
+            Assert(ch.Current == null, "no immediate show on start");
+
+            // Even a single job finishing while another keeps running triggers George & Willow's parade!
+            b.Update(new[] { A("a", AgentState.Done), A("b", AgentState.Running) }, 1001);
             ch.Update(b.Tiles, 1001);
-            Assert(ch.Current?.Kind == ShowKind.Confetti, "confetti on all done");
+            Assert(ch.Current?.Kind == ShowKind.CatParade, "parade when a job finishes: " + ch.Current?.Kind);
+
             ch.Update(b.Tiles, 1001 + 10);
             Assert(ch.Current == null, "show ends");
+
+            // Finishing the remaining job also triggers the parade.
+            b.Update(new[] { A("a", AgentState.Done), A("b", AgentState.Done) }, 1012);
+            ch.Update(b.Tiles, 1012);
+            Assert(ch.Current?.Kind == ShowKind.CatParade, "parade when last job finishes");
         }
 
-        private static void BusyShowsOnlyWhenAllBusy()
+        private static void GiantCatRandomlyAppearsWhenJobsRunning()
         {
             var ch = new Choreographer(1);
             var b = new Board();
-            var busy = new[] { A("a", AgentState.Running), A("b", AgentState.Running), A("c", AgentState.Running) };
-            b.Update(busy, 1000);
+            // Even 1 running agent alongside Done/Idle sessions gets random Giant George visits!
+            var mixed = new[] { A("a", AgentState.Running), A("b", AgentState.Done), A("c", AgentState.Idle) };
+            b.Update(mixed, 1000);
             ch.Update(b.Tiles, 1000);
-            ch.Update(b.Tiles, 1000 + Choreographer.FirstBusyShowAfter - 1);
-            Assert(ch.Current == null, "not yet");
-            ch.Update(b.Tiles, 1000 + Choreographer.FirstBusyShowAfter + 1);
-            Assert(ch.Current?.Kind == ShowKind.GiantCat, "giant cat first");
-            var second = 1000 + Choreographer.FirstBusyShowAfter + Choreographer.MaxGap + 20;
+            ch.Update(b.Tiles, 1000 + Choreographer.FirstRunningMin - 1);
+            Assert(ch.Current == null, "not before min delay");
+            ch.Update(b.Tiles, 1000 + Choreographer.FirstRunningMax + 1);
+            Assert(ch.Current?.Kind == ShowKind.GiantCat, "giant George appears while running: " + ch.Current?.Kind);
+
+            var second = 1000 + Choreographer.FirstRunningMax + Choreographer.RunningMaxGap + 20;
             ch.Update(b.Tiles, second);
-            Assert(ch.Current?.Kind == ShowKind.CatParade, "then cat parade: " + ch.Current?.Kind);
-            var third = second + Choreographer.MaxGap + 20;
-            ch.Update(b.Tiles, third);
-            Assert(ch.Current?.Kind == ShowKind.ShootingStar, "then a shooting star: " + ch.Current?.Kind);
+            Assert(ch.Current?.Kind == ShowKind.GiantCat, "giant George visits again while still running: " + ch.Current?.Kind);
+        }
+
+        private static void IdleComputerShowsPlayAndSnapBackOnInput()
+        {
+            var ch = new Choreographer(2);
+            var b = new Board();
+            b.Update(Array.Empty<AgentRecord>(), 2000, Launchpad.Resolve(null, _ => true));
+
+            // Disabled: never plays when idle.
+            ch.Update(b.Tiles, 2000, idleShowsEnabled: false, systemIdleSeconds: 600, idleThresholdSeconds: 120);
+            Assert(ch.Current == null, "idle shows disabled");
+
+            // Enabled, below threshold: no show.
+            ch.Update(b.Tiles, 2001, idleShowsEnabled: true, systemIdleSeconds: 45, idleThresholdSeconds: 120);
+            Assert(ch.Current == null, "not idle long enough yet");
+
+            // Crosses threshold: George visits automatically!
+            ch.Update(b.Tiles, 2120, idleShowsEnabled: true, systemIdleSeconds: 125, idleThresholdSeconds: 120);
+            Assert(ch.Current != null && ch.IsIdleShowActive, "idle show started");
+
+            // User touches mouse/keyboard mid-show: snaps back immediately!
+            Assert(ch.CancelIfUserActive(0.2) && ch.Current == null, "snaps back immediately on user input");
         }
 
         private static void NoShowWhileSomethingWaits()
         {
             var ch = new Choreographer(1);
             var b = new Board();
-            b.Update(new[] { A("a", AgentState.Running), A("b", AgentState.Running), A("c", AgentState.NeedsYou) }, 1000);
-            for (var t = 1000; t < 2000; t += 10)
-            {
-                ch.Update(b.Tiles, t);
-                Assert(ch.Current == null, "no show while waiting");
-            }
+            b.Update(new[] { A("a", AgentState.Running) }, 1000);
+            ch.Update(b.Tiles, 1000);
+            ch.Update(b.Tiles, 1000 + Choreographer.FirstRunningMax + 1);
+            Assert(ch.Current?.Kind == ShowKind.GiantCat, "running show started");
 
-            b.Update(new[] { A("a", AgentState.Done), A("b", AgentState.Done), A("c", AgentState.NeedsYou) }, 2000);
+            // The moment an agent needs you, even an active show is cancelled immediately!
+            b.Update(new[] { A("a", AgentState.Running), A("c", AgentState.NeedsYou) }, (Int64)(1000 + Choreographer.FirstRunningMax + 2));
+            ch.Update(b.Tiles, 1000 + Choreographer.FirstRunningMax + 2);
+            Assert(ch.Current == null, "active show cancelled immediately when something waits");
+
+            b.Update(new[] { A("a", AgentState.Done), A("c", AgentState.NeedsYou) }, 2000);
             ch.Update(b.Tiles, 2000);
-            Assert(ch.Current == null, "no confetti while something waits");
+            Assert(ch.Current == null, "no parade while something waits");
+        }
+
+        private static void ControlDeckRendersAllCardsAtEverySize()
+        {
+            var specs = new[]
+            {
+                ControlDeck.Waiting(new WorkspaceSummary(2, 0, false, 1, false, "", 1)),
+                ControlDeck.Waiting(new WorkspaceSummary(1, 2, true, 0, true, "auth", 0)),
+                ControlDeck.AcceptRecommended(true, 1),
+                ControlDeck.ConfirmChoice(false),
+                ControlDeck.ClearFinished(3),
+                ControlDeck.Autonomy("plan"),
+                ControlDeck.Autonomy("careful"),
+                ControlDeck.Autonomy("standard"),
+                ControlDeck.Autonomy("autopilot"),
+                ControlDeck.Effort("fast"),
+                ControlDeck.Effort("balanced"),
+                ControlDeck.Effort("deep"),
+                ControlDeck.Effort("max"),
+                ControlDeck.IdleCats(true, 120),
+                ControlDeck.IdleCats(false, 120),
+                ControlDeck.Motion(true, 10),
+                ControlDeck.Motion(false, 0),
+                ControlDeck.SetupHooks(-1),
+                ControlDeck.SetupHooks(5),
+                ControlDeck.ShowPreview("giant"),
+                ControlDeck.ShowPreview("parade"),
+                ControlDeck.ExitWorkspace(),
+            };
+
+            foreach (var size in new[] { 116, 96, 80 })
+            {
+                foreach (var spec in specs)
+                {
+                    var f = KeyFace.RenderControl(spec, size, size);
+                    Assert(f.Png != null && f.Png.Length > 100, $"control png {spec.Header}");
+                    Assert(f.Texts.All(t => t.X >= 0 && t.Y >= 0 && t.X + t.W <= size + 1 && t.Y + t.H <= size + 1),
+                        $"control text fits at {size}px: {spec.Header}/{spec.Title}");
+                }
+            }
         }
 
         private static IEnumerable<Tile> AllTiles(Int64 now)
@@ -432,7 +506,7 @@ namespace AgentPad.Tests
             Put("two", "needs_you", 5001);
             Put("three", "done", 5002);
             var now = 5010.0;
-            var hub = new AgentHub(new SlotStore(dir, () => (Int64)now, _ => true), () => now);
+            var hub = new AgentHub(new SlotStore(dir, () => (Int64)now, _ => true), () => now, idleSeconds: () => 0);
             var changed = new HashSet<Int32>();
             var waitingEvents = 0;
             hub.KeyChanged += k => changed.Add(k);
@@ -486,7 +560,7 @@ namespace AgentPad.Tests
             var dir = Path.Combine(Path.GetTempPath(), "agentpad-quiet-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(dir);
             var now = 9000.0;
-            var hub = new AgentHub(new SlotStore(dir, () => (Int64)now, _ => true), () => now);
+            var hub = new AgentHub(new SlotStore(dir, () => (Int64)now, _ => true), () => now, idleSeconds: () => 0);
             var redraws = 0;
             hub.KeyChanged += _ => redraws++;
             hub.Refresh();
@@ -520,7 +594,7 @@ namespace AgentPad.Tests
             File.WriteAllText(Path.Combine(qDir, "q1.json"),
                 "{\"id\":\"q1\",\"tool\":\"claude\",\"project\":\"auth\",\"question\":\"Auth token storage?\",\"options\":[\"HttpOnly Cookie\",\"LocalStorage\",\"In-Memory\"],\"recommended\":0,\"ts\":5000,\"expires\":5300}");
 
-            var hub = new AgentHub(new SlotStore(slotsDir, () => (Int64)now, _ => true), () => now, new PromptStore(root, () => (Int64)now, _ => true));
+            var hub = new AgentHub(new SlotStore(slotsDir, () => (Int64)now, _ => true), () => now, new PromptStore(root, () => (Int64)now, _ => true), idleSeconds: () => 0);
             hub.Refresh();
             Assert(hub.HasActiveQuestion && hub.WaitingCount == 1, "question active");
 
@@ -542,12 +616,15 @@ namespace AgentPad.Tests
         {
             var root = Path.Combine(Path.GetTempPath(), "agentpad-steer-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(Path.Combine(root, "slots"));
-            var hub = new AgentHub(new SlotStore(Path.Combine(root, "slots"), () => 1000, _ => true), () => 1000, steering: new SteeringStore(root));
+            var hub = new AgentHub(new SlotStore(Path.Combine(root, "slots"), () => 1000, _ => true), () => 1000, steering: new SteeringStore(root), idleSeconds: () => 0);
             Assert(hub.CurrentSteering.Mode == "standard" && hub.CurrentSteering.Effort == "balanced", "defaults");
             hub.StepMode(1);
             hub.StepEffort(1);
             var reloaded = new SteeringStore(root).Load();
             Assert(reloaded.Mode == "autopilot" && reloaded.Effort == "deep", $"persisted: {reloaded.Mode}/{reloaded.Effort}");
+            Assert(hub.Settings.IdleShows, "idleShows defaults to true");
+            Assert(!hub.ToggleIdleShows() && !PadSettings.Load(root).IdleShows, "ToggleIdleShows persists false to config.json");
+            Assert(hub.ToggleIdleShows() && PadSettings.Load(root).IdleShows, "ToggleIdleShows persists true to config.json");
             Directory.Delete(root, true);
         }
 
@@ -559,7 +636,7 @@ namespace AgentPad.Tests
             Directory.CreateDirectory(slotsDir);
             Directory.CreateDirectory(qDir);
             var now = 8000.0;
-            var hub = new AgentHub(new SlotStore(slotsDir, () => (Int64)now, _ => true), () => now, new PromptStore(root, () => (Int64)now, _ => true));
+            var hub = new AgentHub(new SlotStore(slotsDir, () => (Int64)now, _ => true), () => now, new PromptStore(root, () => (Int64)now, _ => true), idleSeconds: () => 0);
             var summaryEvents = 0;
             hub.SummaryChanged += () => summaryEvents++;
 
@@ -742,6 +819,37 @@ namespace AgentPad.Tests
                 }
 
                 frames.Add(new { scene = "question", t = (Double)T0, keys = qKeys });
+            }
+
+            // Scene 0c: Page 2 Controls & Agent Steering deck.
+            {
+                var ctrlSpecs = new[]
+                {
+                    ControlDeck.Waiting(new WorkspaceSummary(3, 0, false, 1, false, "", 2)),
+                    ControlDeck.AcceptRecommended(false, 0),
+                    ControlDeck.ClearFinished(2),
+                    ControlDeck.Autonomy("standard"),
+                    ControlDeck.Effort("balanced"),
+                    ControlDeck.IdleCats(true, 120),
+                    ControlDeck.Motion(true, 10),
+                    ControlDeck.SetupHooks(6),
+                    ControlDeck.ShowPreview("giant"),
+                };
+                var cKeys = new List<Object>();
+                for (var i = 0; i < 9; i++)
+                {
+                    var f = KeyFace.RenderControl(ctrlSpecs[i], 116, 116);
+                    var basePath = $"controls_0000_{i}";
+                    File.WriteAllBytes(Path.Combine(outDir, basePath + ".png"), f.Png);
+                    cKeys.Add(new
+                    {
+                        png = basePath + ".png",
+                        overlay = (String)null,
+                        texts = f.Texts.Select(x => new { x.Text, x.X, x.Y, x.W, x.H, x.FontSize, color = new Int32[] { x.Color.R, x.Color.G, x.Color.B, x.Color.A } }),
+                    });
+                }
+
+                frames.Add(new { scene = "controls", t = (Double)T0, keys = cKeys });
             }
 
             // Scene 1: a normal mixed board, 4 seconds.

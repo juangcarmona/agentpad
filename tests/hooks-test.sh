@@ -154,6 +154,13 @@ AGENTPAD_SKIP_OPEN=1 bash "$HERE/scripts/install.sh" --with-mcp >/dev/null
   && { pass=$((pass+1)); echo "  ok   install.sh exports Downloads/AgentPad/*.lp5 and merges hooks + MCP"; } \
   || { fail=$((fail+1)); echo "  FAIL install.sh"; }
 
+AGENTPAD_SKIP_OPEN=1 bash "$HERE/uninstall.sh" >/dev/null
+[ ! -d "$HOME/Downloads/AgentPad" ] && [ ! -d "$HOME/.agentboard/bin" ] \
+  && jq -e '.theme=="dark" and (.hooks // null)==null' "$HOME/.claude/settings.json" >/dev/null \
+  && jq -e '(.mcpServers.agentpad // null)==null' "$HOME/.claude.json" >/dev/null \
+  && { pass=$((pass+1)); echo "  ok   uninstall.sh removes Downloads/AgentPad, bin, hooks, and MCP"; } \
+  || { fail=$((fail+1)); echo "  FAIL uninstall.sh"; }
+
 echo
 echo "$pass passed, $fail failed"
 rm -rf "$HOME"

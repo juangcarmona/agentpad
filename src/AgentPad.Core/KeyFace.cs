@@ -19,6 +19,155 @@ namespace AgentPad.Core
         public Boolean Animated { get; init; }
     }
 
+    public sealed record ControlSpec(
+        String Header,
+        String Badge,
+        String Title,
+        String Detail,
+        String Footer,
+        Rgba Accent,
+        Boolean Lit = false,
+        Int32 StepFill = 0,
+        Int32 StepCount = 0);
+
+    public static class ControlDeck
+    {
+        public static ControlSpec Waiting(WorkspaceSummary summary)
+        {
+            var n = summary.Waiting;
+            var col = summary.UrgentWaiting ? Theme.Urgent : Theme.NeedsYou;
+            var detail = n > 0
+                ? (summary.HasQuestion ? "choice waiting" : "permission prompt")
+                : (summary.Running > 0 ? $"{summary.Running} run · {summary.Done} done" : "no open prompts");
+            return new ControlSpec(
+                "WAITING",
+                n.ToString(),
+                n == 0 ? "All Clear" : (n == 1 ? "1 Waiting" : $"{n} Waiting"),
+                detail,
+                n > 0 ? "tap: jump to tab" : "queue empty",
+                col,
+                Lit: n > 0);
+        }
+
+        public static ControlSpec AcceptRecommended(Boolean hasQuestion, Int32 waiting) =>
+            new(
+                "QUICK REPLY",
+                "REC",
+                "Accept REC",
+                hasQuestion ? "picks REC option" : (waiting > 0 ? $"{waiting} waiting on pad" : "for MCP prompts"),
+                hasQuestion ? "tap: accept now" : "tap: focus waiting",
+                Rgba.Hex("#34D399"),
+                Lit: hasQuestion || waiting > 0);
+
+        public static ControlSpec ConfirmChoice(Boolean hasQuestion) =>
+            new(
+                "DIAL PICK",
+                "OK",
+                hasQuestion ? "Confirm" : "Focus Tab",
+                hasQuestion ? "dial-picked A..G" : "selected agent",
+                "tap: confirm",
+                Theme.Running,
+                Lit: hasQuestion);
+
+        public static ControlSpec ClearFinished(Int32 clearable) =>
+            new(
+                "CLEANUP",
+                clearable > 0 ? clearable.ToString() : "0",
+                "Clear Done",
+                clearable > 0 ? $"{clearable} done / idle" : "board is clean",
+                clearable > 0 ? "tap: clear pad" : "nothing to clear",
+                Theme.Done,
+                Lit: clearable > 0);
+
+        public static ControlSpec Autonomy(String mode)
+        {
+            var (idx, title, detail, col) = (mode ?? "standard") switch
+            {
+                "plan" => (1, "Plan", "read-only plan", Rgba.Hex("#38BDF8")),
+                "careful" => (2, "Careful", "ask before edits", Theme.NeedsYou),
+                "autopilot" => (4, "Autopilot", "hands-off run", Rgba.Hex("#34D399")),
+                _ => (3, "Standard", "normal approvals", Theme.NeedsYou),
+            };
+            return new ControlSpec("AUTONOMY", $"{idx}/4", title, detail, "tap: next mode", col, Lit: mode != "standard", StepFill: idx, StepCount: 4);
+        }
+
+        public static ControlSpec Effort(String effort)
+        {
+            var col = Rgba.Hex("#A57CF0");
+            var (idx, title, detail) = (effort ?? "balanced") switch
+            {
+                "fast" => (1, "Fast", "quick pass"),
+                "deep" => (3, "Deep", "thorough check"),
+                "max" => (4, "Max", "deepest thinking"),
+                _ => (2, "Balanced", "default depth"),
+            };
+            return new ControlSpec("EFFORT", $"{idx}/4", title, detail, "tap: next depth", col, Lit: effort != "balanced", StepFill: idx, StepCount: 4);
+        }
+
+        public static ControlSpec IdleCats(Boolean enabled, Int32 idleSeconds)
+        {
+            var mins = Math.Max(1, (Int32)Math.Round(Math.Max(15, idleSeconds) / 60.0));
+            var waitText = idleSeconds < 90 ? $"after {Math.Max(15, idleSeconds)}s idle" : $"after {mins}m idle";
+            return new ControlSpec(
+                "IDLE CATS",
+                enabled ? "ON" : "OFF",
+                enabled ? "Idle Shows" : "Shows Off",
+                enabled ? waitText : "only while active",
+                "tap: on / off",
+                Rgba.Hex("#E5BA88"),
+                Lit: enabled,
+                StepFill: enabled ? 4 : 0,
+                StepCount: 4);
+        }
+
+        public static ControlSpec Motion(Boolean animations, Int32 fps)
+        {
+            var col = Theme.Running;
+            if (!animations || fps <= 0)
+            {
+                return new ControlSpec("MOTION", "0", "Calm Pad", "static keys", "tap: speed", col, Lit: false, StepFill: 0, StepCount: 4);
+            }
+
+            var fill = fps <= 6 ? 1 : fps <= 12 ? 2 : fps <= 22 ? 3 : 4;
+            return new ControlSpec("MOTION", "FPS", $"{fps} FPS", "live animations", "tap: speed / calm", col, Lit: fps != 10, StepFill: fill, StepCount: 4);
+        }
+
+        public static ControlSpec SetupHooks(Int32 wiredCount)
+        {
+            if (wiredCount >= 0)
+            {
+                return new ControlSpec(
+                    "SETUP",
+                    "OK",
+                    "MCP Ready",
+                    wiredCount > 0 ? $"{wiredCount} configs wired" : "CLI in ~/.agentboard",
+                    "tap: re-sync",
+                    Theme.Done,
+                    Lit: true);
+            }
+
+            return new ControlSpec(
+                "SETUP",
+                "MCP",
+                "Hooks+MCP",
+                "Claude·Codex·Agy",
+                "tap: wire configs",
+                Rgba.Hex("#38BDF8"),
+                Lit: false);
+        }
+
+        public static ControlSpec ShowPreview(String kind) => (kind ?? "giant") switch
+        {
+            "parade" => new ControlSpec("PREVIEW", "2x", "Parade", "George & Willow", "tap: play now", Rgba.Hex("#E5BA88")),
+            "star" => new ControlSpec("PREVIEW", "*", "Star", "shooting star", "tap: play now", Theme.Running),
+            "confetti" => new ControlSpec("PREVIEW", "!", "Confetti", "finish burst", "tap: play now", Theme.Done),
+            _ => new ControlSpec("PREVIEW", "3x3", "George", "all 9 keys show", "tap: play now", Rgba.Hex("#E5BA88")),
+        };
+
+        public static ControlSpec ExitWorkspace() =>
+            new("WORKSPACE", "<<", "Exit", "back to profile", "tap or hold 0.5s", Theme.Title);
+    }
+
     public static class Theme
     {
         public static readonly Rgba Background = Rgba.Hex("#0B0B0C");
@@ -149,6 +298,60 @@ namespace AgentPad.Core
             texts.Add(new TextOp("AgentPad", (Int32)(7 * s), (Int32)(60 * s), boxW, (Int32)(18 * s), Theme.Title, Font(13, s)));
             texts.Add(new TextOp(summary.Done > 0 ? $"{summary.Done} done" : "all 9 keys", (Int32)(7 * s), (Int32)(80 * s), boxW, (Int32)(15 * s),
                 summary.Done > 0 ? Theme.Done : Theme.Subtle, Font(10, s)));
+            return new KeyFrame { Png = c.ToPng(), Texts = texts };
+        }
+
+        /// <summary>Renders a detailed Page 2 control/steering key with header badge, value, plain-English detail, and optional 4-step meter.</summary>
+        public static KeyFrame RenderControl(ControlSpec spec, Int32 width, Int32 height)
+        {
+            var c = new Canvas(width, height);
+            c.Clear(Theme.Background);
+            var texts = new List<TextOp>();
+            var s = Math.Min(width, height) / 116.0;
+            Double W = width, H = height;
+            var boxW = (Int32)(W - (12 * s));
+
+            c.FillRoundRect(2 * s, 2 * s, W - (4 * s), H - (4 * s), 10 * s, spec.Accent.WithAlpha(spec.Lit ? 0.13 : 0.05));
+            c.StrokeRoundRect(2.5 * s, 2.5 * s, W - (5 * s), H - (5 * s), 9.5 * s, (spec.Lit ? 2.5 : 1.5) * s, spec.Lit ? spec.Accent : Rgba.Hex("#30333B"));
+
+            // Top category pill + right status badge.
+            c.FillRoundRect(7 * s, 8 * s, 66 * s, 15 * s, 4.5 * s, spec.Accent.WithAlpha(0.16));
+            texts.Add(new TextOp(Fit(spec.Header, (Int32)(62 * s), Font(8, s)), (Int32)(9 * s), (Int32)(8 * s), (Int32)(62 * s), (Int32)(15 * s), spec.Accent, Font(8, s)));
+
+            if (!String.IsNullOrEmpty(spec.Badge))
+            {
+                c.FillRoundRect(W - (33 * s), 8 * s, 26 * s, 15 * s, 4.5 * s, spec.Accent.WithAlpha(spec.Lit ? 0.30 : 0.16));
+                texts.Add(new TextOp(Fit(spec.Badge, (Int32)(24 * s), Font(8, s)), (Int32)(W - (32 * s)), (Int32)(8 * s), (Int32)(24 * s), (Int32)(15 * s),
+                    spec.Lit ? Theme.Title : spec.Accent, Font(8, s)));
+            }
+
+            // Center current setting/state + plain-English explanation.
+            texts.Add(new TextOp(Fit(spec.Title, boxW, Font(15, s)), (Int32)(6 * s), (Int32)(29 * s), boxW, (Int32)(21 * s), Theme.Title, Font(15, s)));
+            texts.Add(new TextOp(Fit(spec.Detail, boxW, Font(10, s)), (Int32)(6 * s), (Int32)(53 * s), boxW, (Int32)(15 * s),
+                spec.Lit ? spec.Accent : Theme.Subtle, Font(10, s)));
+
+            // Segmented 4-step meter or subtle divider line.
+            if (spec.StepCount > 0)
+            {
+                var totalW = W - (22 * s);
+                var gap = 4.0 * s;
+                var segW = (totalW - (gap * (spec.StepCount - 1))) / spec.StepCount;
+                for (var i = 0; i < spec.StepCount; i++)
+                {
+                    var sx = (11 * s) + (i * (segW + gap));
+                    var filled = i < spec.StepFill;
+                    c.FillRoundRect(sx, 75 * s, segW, 5.5 * s, 2.5 * s, filled ? spec.Accent : Rgba.Hex("#23262E"));
+                }
+            }
+            else
+            {
+                c.Line(14 * s, 78 * s, W - (14 * s), 78 * s, 1.2 * s, spec.Accent.WithAlpha(0.24));
+            }
+
+            // Action hint along the bottom.
+            texts.Add(new TextOp(Fit(spec.Footer, boxW, Font(9, s)), (Int32)(6 * s), (Int32)(87 * s), boxW, (Int32)(14 * s),
+                Theme.Subtle, Font(9, s)));
+
             return new KeyFrame { Png = c.ToPng(), Texts = texts };
         }
 

@@ -189,6 +189,24 @@ $VisibleBase = if (Test-Path $DownloadsDir) { $DownloadsDir } else { $HomeDir }
 $VisibleDir = Join-Path $VisibleBase 'AgentPad'
 $VisibleLplug = $Lplug
 $KeypadProfile = Join-Path $Here 'profiles\AgentPad-Keypad.lp5'
+$LogiPluginsDir = if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA 'Logi\LogiPluginService\Plugins' } else { '' }
+
+if ($Uninstall) {
+    if ($env:AGENTPAD_SKIP_OPEN -ne '1') {
+        try { Start-Process 'loupedeck:plugin/AgentPad/uninstall' -ErrorAction SilentlyContinue; Start-Sleep -Seconds 1 } catch {}
+    }
+    if ($LogiPluginsDir) {
+        foreach ($target in @((Join-Path $LogiPluginsDir 'AgentPad'), (Join-Path $LogiPluginsDir 'AgentPad.link'), (Join-Path $LogiPluginsDir 'AgentPadPlugin.link'))) {
+            if (Test-Path $target) {
+                Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $target
+                Write-Host "  removed    $target"
+            }
+        }
+    }
+    foreach ($clean in @($VisibleDir, $BinDir, (Join-Path $HomeDir '.agentboard\release'))) {
+        if (Test-Path $clean) { Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $clean }
+    }
+}
 
 if (-not $HooksOnly -and -not $Uninstall -and ((Test-Path $Lplug) -or (Test-Path $KeypadProfile))) {
     Write-Host ''
@@ -223,14 +241,18 @@ if ((Test-Path $VisibleLplug) -and -not $HooksOnly -and -not $Uninstall -and ($e
     if ($DryRun) {
         Write-Host "  would launch Logi Options+ and open $VisibleLplug"
     } else {
+        if ($LogiPluginsDir -and (Test-Path (Join-Path $LogiPluginsDir 'AgentPad\metadata\LoupedeckPackage.yaml'))) {
+            try { Start-Process 'loupedeck:plugin/AgentPad/uninstall' -ErrorAction SilentlyContinue; Start-Sleep -Seconds 1 } catch {}
+            Remove-Item -Recurse -Force -ErrorAction SilentlyContinue (Join-Path $LogiPluginsDir 'AgentPad')
+        }
         # LogiPluginService drops .lplug4 install events if the Logi Options+ GUI window is not open yet.
         $OptionsProc = Get-Process -Name 'logioptionsplus' -ErrorAction SilentlyContinue
         if (-not $OptionsProc) {
             $OptionsExe = Join-Path $env:ProgramFiles 'LogiOptionsPlus\logioptionsplus.exe'
             if (Test-Path $OptionsExe) {
-                Write-Host '  starting   Logi Options+ so it can confirm plugin installation...'
+                Write-Host '  starting   Logi Options+ (waiting for UI connection)...'
                 Start-Process $OptionsExe
-                Start-Sleep -Seconds 4
+                Start-Sleep -Seconds 6
             }
         }
         Start-Process $VisibleLplug
@@ -249,6 +271,6 @@ if ((Test-Path $KeypadProfile) -and -not $HooksOnly -and -not $Uninstall -and -n
 }
 
 Write-Host ''
-if ($Uninstall) { Write-Host 'AgentPad hooks removed.' }
+if ($Uninstall) { Write-Host 'AgentPad plugin, Downloads\AgentPad, and hooks removed.' }
 elseif ($DryRun) { Write-Host 'Dry run: nothing changed.' }
 else { Write-Host "Done. Add $BinDir to your PATH to run 'agentpad' from any terminal." }

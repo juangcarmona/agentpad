@@ -18,25 +18,39 @@ namespace AgentPad.Core
     }
 
     /// <summary>
-    /// Decides when to play a show across all 9 keys.
-    ///  • Everyone busy (3+ agents, all running, nobody waiting): a cat parade or shooting star every few minutes.
-    ///  • The last busy agent finishes and nobody's waiting: confetti.
-    /// Never starts a show while something needs you.
+    /// Decides when to play a show across all 9 keys without requiring any manual button press:
+    ///  • While any job is running (and nobody is waiting): Giant George randomly visits across all 9 keys.
+    ///  • Whenever a running job finishes into Done (and nobody is waiting): George &amp; Willow bound across the rows.
+    ///  • When the computer is idle (if <c>idleShows</c> is enabled and nobody is waiting): George &amp; Willow visit
+    ///    periodically and snap right back the instant you touch your keyboard or mouse.
+    /// Never starts or continues a show while an agent needs your input.
     /// </summary>
     public sealed class Choreographer
     {
-        public static readonly Double FirstBusyShowAfter = 45;
-        public static readonly Double MinGap = 180;
-        public static readonly Double MaxGap = 300;
+        public static readonly Double FirstRunningMin = 25;
+        public static readonly Double FirstRunningMax = 55;
+        public static readonly Double RunningMinGap = 75;
+        public static readonly Double RunningMaxGap = 165;
+        public static readonly Double IdleMinGap = 60;
+        public static readonly Double IdleMaxGap = 140;
+
+        // Backwards-compatible timing aliases for callers/tests.
+        public static readonly Double FirstBusyShowAfter = FirstRunningMax;
+        public static readonly Double MinGap = RunningMinGap;
+        public static readonly Double MaxGap = RunningMaxGap;
 
         private readonly Random _rng;
-        private Double _nextBusyShowAt;
-        private Int32 _prevRunning;
-        private Int32 _busyShows;
+        private readonly HashSet<String> _prevRunningKeys = new(StringComparer.Ordinal);
+        private Boolean _primed;
+        private Boolean _currentIsIdleShow;
+        private Double _nextRunningShowAt;
+        private Double _nextIdleShowAt;
 
         public Choreographer(Int32 seed = 0) => this._rng = seed == 0 ? new Random() : new Random(seed);
 
         public Show Current { get; private set; }
+
+        public Boolean IsIdleShowActive => this.Current != null && this._currentIsIdleShow;
 
         public static Double DurationOf(ShowKind k) => k switch
         {
@@ -46,50 +60,138 @@ namespace AgentPad.Core
             _ => 4.2,
         };
 
-        public void Update(IReadOnlyList<Tile> tiles, Double now)
+        public void Update(
+            IReadOnlyList<Tile> tiles,
+            Double now,
+            Boolean idleShowsEnabled = false,
+            Double systemIdleSeconds = 0,
+            Double idleThresholdSeconds = 120)
         {
             if (this.Current != null && !this.Current.IsActive(now) && now >= this.Current.Start)
             {
                 this.Current = null;
+                this._currentIsIdleShow = false;
             }
 
             var agents = tiles.Where(t => t.Kind == TileKind.Agent).Select(t => t.Agent)
                 .Concat(tiles.Where(t => t.Kind == TileKind.Overflow).SelectMany(t => t.Hidden))
+                .Where(a => a != null)
                 .ToList();
-            var anyWaiting = agents.Any(a => a.State == AgentState.NeedsYou);
-            var running = agents.Count(a => a.State == AgentState.Running);
-            var allBusy = agents.Count >= 3 && running == agents.Count;
 
-            if (!anyWaiting && this.Current == null && this._prevRunning >= 2 && running == 0
-                && agents.Any(a => a.State == AgentState.Done))
+            var anyWaiting = agents.Any(a => a.State == AgentState.NeedsYou);
+            var runningAgents = agents.Where(a => a.State == AgentState.Running).ToList();
+            var justFinished = this._primed
+                && agents.Any(a => a.State == AgentState.Done && this._prevRunningKeys.Contains(a.Key));
+
+            this._prevRunningKeys.Clear();
+            foreach (var r in runningAgents)
             {
-                this.Play(ShowKind.Confetti, now);
+                if (!String.IsNullOrEmpty(r.Key))
+                {
+                    this._prevRunningKeys.Add(r.Key);
+                }
             }
 
-            if (allBusy && !anyWaiting)
+            this._primed = true;
+
+            // Never obscure a permission prompt or question; cancel even an in-progress show immediately.
+            if (anyWaiting)
             {
-                if (this._nextBusyShowAt == 0)
+                this.Current = null;
+                this._currentIsIdleShow = false;
+                this._nextRunningShowAt = 0;
+                this._nextIdleShowAt = 0;
+                return;
+            }
+
+            // Snap right back to normal keys if the user moves the mouse/keyboard during an idle-triggered show.
+            if (this._currentIsIdleShow && systemIdleSeconds < 2.0)
+            {
+                this.Current = null;
+                this._currentIsIdleShow = false;
+                this._nextIdleShowAt = 0;
+            }
+
+            // 1. Small cats (George & Willow parade) run across the keys whenever a running job finishes!
+            if (justFinished)
+            {
+                if (this.Current?.Kind != ShowKind.CatParade || !this.Current.IsActive(now))
                 {
-                    this._nextBusyShowAt = now + FirstBusyShowAfter;
+                    this.Play(ShowKind.CatParade, now, isIdleShow: false);
                 }
-                else if (now >= this._nextBusyShowAt && this.Current == null)
+
+                if (runningAgents.Count > 0)
                 {
-                    var busyCycle = new[] { ShowKind.GiantCat, ShowKind.CatParade, ShowKind.ShootingStar };
-                    this.Play(busyCycle[this._busyShows++ % busyCycle.Length], now);
-                    this._nextBusyShowAt = now + MinGap + (this._rng.NextDouble() * (MaxGap - MinGap));
+                    this._nextRunningShowAt = now + this.Between(RunningMinGap, RunningMaxGap);
+                }
+
+                return;
+            }
+
+            // 2. Giant George randomly appears across all 9 keys while one or more jobs are running.
+            if (runningAgents.Count > 0)
+            {
+                this._nextIdleShowAt = 0;
+                if (this._nextRunningShowAt == 0)
+                {
+                    this._nextRunningShowAt = now + this.Between(FirstRunningMin, FirstRunningMax);
+                }
+                else if (now >= this._nextRunningShowAt && this.Current == null)
+                {
+                    this.Play(ShowKind.GiantCat, now, isIdleShow: false);
+                    this._nextRunningShowAt = now + this.Between(RunningMinGap, RunningMaxGap);
+                }
+
+                return;
+            }
+
+            this._nextRunningShowAt = 0;
+
+            // 3. Computer-idle ambient mode: when no jobs are running and the computer has been idle >= threshold.
+            var threshold = Math.Max(15.0, idleThresholdSeconds);
+            if (idleShowsEnabled && systemIdleSeconds >= threshold)
+            {
+                if (this._nextIdleShowAt == 0)
+                {
+                    this.Play(ShowKind.GiantCat, now, isIdleShow: true);
+                    this._nextIdleShowAt = now + DurationOf(ShowKind.GiantCat) + this.Between(IdleMinGap, IdleMaxGap);
+                }
+                else if (now >= this._nextIdleShowAt && this.Current == null)
+                {
+                    var pick = this._rng.Next(3) == 0 ? ShowKind.CatParade : ShowKind.GiantCat;
+                    this.Play(pick, now, isIdleShow: true);
+                    this._nextIdleShowAt = now + DurationOf(pick) + this.Between(IdleMinGap, IdleMaxGap);
                 }
             }
             else
             {
-                this._nextBusyShowAt = 0;
+                this._nextIdleShowAt = 0;
             }
-
-            this._prevRunning = running;
         }
 
-        /// <summary>Starts a show now (also used by the "Play a show" demo action).</summary>
-        public void Play(ShowKind kind, Double now) =>
+        /// <summary>Returns true if an idle-triggered show was cancelled because the user touched mouse/keyboard.</summary>
+        public Boolean CancelIfUserActive(Double systemIdleSeconds)
+        {
+            if (this._currentIsIdleShow && this.Current != null && systemIdleSeconds < 2.0)
+            {
+                this.Current = null;
+                this._currentIsIdleShow = false;
+                this._nextIdleShowAt = 0;
+                return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>Starts a show now (also used by the test/preview action).</summary>
+        public void Play(ShowKind kind, Double now, Boolean isIdleShow = false)
+        {
+            this._currentIsIdleShow = isIdleShow;
             this.Current = new Show(kind, now, DurationOf(kind), this._rng.Next(1, Int32.MaxValue));
+        }
+
+        private Double Between(Double min, Double max) =>
+            min + (this._rng.NextDouble() * Math.Max(0, max - min));
     }
 
     /// <summary>
@@ -168,7 +270,6 @@ namespace AgentPad.Core
                 return (-60 + (p * (GridSize + 120)), -30 + (p * (GridSize + 40)) + (Math.Sin(p * Math.PI) * -40));
             }
 
-            // Sparkles dropped along the path linger and twinkle out.
             for (var i = 0; i < 18; i++)
             {
                 var born = i * travel / 18;
@@ -236,7 +337,7 @@ namespace AgentPad.Core
 
                 var a = spin * tt;
                 var w = 3.2 * s;
-                var h = 1.8 * s * Math.Abs(Math.Cos(tt * 6 + i)) + (0.6 * s); // flutter
+                var h = 1.8 * s * Math.Abs(Math.Cos(tt * 6 + i)) + (0.6 * s);
                 var ca = Math.Cos(a);
                 var sa = Math.Sin(a);
                 c.FillPolygon(new List<(Double, Double)>

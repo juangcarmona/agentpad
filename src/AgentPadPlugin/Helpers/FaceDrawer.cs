@@ -33,6 +33,13 @@ namespace Loupedeck.AgentPadPlugin
             return b.ToImage();
         }
 
+        /// <summary>Renders a detailed Page 2 control/steering key.</summary>
+        public static BitmapImage Control(PluginImageSize imageSize, ControlSpec spec)
+        {
+            var (w, h) = Size(imageSize);
+            return Draw(KeyFace.RenderControl(spec, w, h), w, h);
+        }
+
         /// <summary>A simple labelled face for the utility keys.</summary>
         public static BitmapImage Label(PluginImageSize imageSize, String big, String small, Rgba accent, Boolean lit)
         {

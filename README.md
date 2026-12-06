@@ -10,9 +10,9 @@ AgentPad puts your sessions and their sub-agents onto the nine LCD keys of a [Lo
 
 Hooks wire up Claude Code, Codex CLI, Antigravity CLI (`agy`), and Gemini CLI automatically. Cursor, Aider, Copilot, CI jobs, and scripts can report in through the `agentpad` CLI or the built-in MCP server.
 
-| Live board | Question deck | Full-pad show |
-| :---: | :---: | :---: |
-| ![Live board](docs/board.gif) | ![Question deck](docs/question.png) | ![George across all 9 keys](docs/giant.gif) |
+| Live board | Question deck | Controls (page 2) | Full-pad show |
+| :---: | :---: | :---: | :---: |
+| ![Live board](docs/board.gif) | ![Question deck](docs/question.png) | ![Page 2 controls](docs/controls.png) | ![George across all 9 keys](docs/giant.gif) |
 
 | Key | Meaning |
 |---|---|
@@ -26,7 +26,23 @@ Hooks wire up Claude Code, Codex CLI, Antigravity CLI (`agy`), and Gemini CLI au
 
 Agents keep their key once assigned, so the board doesn't reshuffle under your finger. If you pass 9 agents and a hidden one needs your input, it swaps in for the least urgent visible key.
 
-George likes it when the laptop gets warm running agents, so when three or more sessions are busy at once and none are waiting on you, the nine keys occasionally dim into one 3x3 screen where he pops up across the bezels to track a bouncing ball of yarn, or chases yarn row by row with his friend Willow (a Scottish Fold). When the last busy agent finishes, confetti falls. Shows pause automatically the moment something needs you.
+George likes it when the laptop gets warm running agents: while jobs are running and nothing needs your input, he randomly pops up across all nine keys to bat a bouncing ball of yarn, and whenever a running job finishes he bounds across the rows with his Scottish Fold friend Willow. When your Mac or PC sits idle for two minutes (`idleShows` on page 2 or in `config.json`), they also visit the pad on their own and snap right back to your keys the instant you touch the mouse or keyboard. Shows never start or stay up when an agent needs your input.
+
+### Page 2: Controls and steering
+
+Press **`>`** below the keypad to reach the second page of controls (included automatically in both **AgentPad Workspace** and `AgentPad-Keypad.lp5`). Agents can read your `Autonomy` and `Effort` choices before starting work via the `agentpad_get_steering` MCP tool or `agentpad mode`.
+
+| Control key | What it shows & does |
+|---|---|
+| `WAITING` | Shows how many prompts need you (or active running/done counts when `0`). Tap to focus the longest-waiting agent's terminal tab. |
+| `QUICK REPLY` (`Accept REC`) | Accepts the recommended (`REC`) answer on an active MCP/CLI multiple-choice prompt in one press, or jumps to the next waiting agent if no prompt is up. |
+| `CLEANUP` (`Clear Done`) | Shows how many finished, idle, or errored slots are on the board. Tap to clear them back to a clean slate (or the idle launchpad). |
+| `AUTONOMY` (`1/4` to `4/4`) | Cycles your preferred autonomy posture in `~/.agentboard/mode.json`: **Plan** (`read-only plan`), **Careful** (`ask before edits`), **Standard** (`normal approvals`), or **Autopilot** (`hands-off run`). |
+| `EFFORT` (`1/4` to `4/4`) | Cycles how hard agents should think in `~/.agentboard/mode.json`: **Fast** (`quick pass`), **Balanced** (`default depth`), **Deep** (`thorough check`), or **Max** (`deepest thinking`). |
+| `IDLE CATS` (`ON` / `OFF`) | Toggles `idleShows` in `~/.agentboard/config.json` so George and Willow visit automatically after your computer has been idle for 2 minutes (`idleSeconds`), without needing a button press. |
+| `MOTION` (`FPS` / `Calm`) | Steps keypad animation rate (`10`, `20`, `30`, `Calm` static `0 fps`, `6 fps`) and saves it to `config.json`. |
+| `SETUP` (`Hooks+MCP`) | One-tap setup or repair: backs up configs and wires hooks + MCP across Claude Code, Codex, Antigravity, Cursor, and Gemini. |
+| `PREVIEW` / `WORKSPACE` | Plays a test show in the full profile, or exits back to your main layout when using the 1-button Workspace folder (holding any key for 0.5s also exits). |
 
 **Terminal switching caveats.** On macOS, pressing a key selects the exact tab in Terminal.app or iTerm2, since both expose tab TTYs to AppleScript. Ghostty, Warp, and VS Code's integrated terminal don't expose tab TTYs, so on macOS those show live status without switching tabs. On Windows, pressing a key brings the owning Windows Terminal, PowerShell, or editor window to the front, though Windows Terminal doesn't expose an API to switch its internal tabs from outside.
 
@@ -91,6 +107,24 @@ Once the plugin is installed, you don't have to drag nine actions onto nine keys
 
 Restart any agent sessions that were already running so they pick up the hooks, or run `bash ~/.agentboard/release/current/scripts/demo.sh` (or `bash scripts/demo.sh` from a clone) to put a pretend team on the pad for 90 seconds. The first time you press a key on macOS, allow *Logi Plugin Service* to control Terminal or iTerm2 so tab switching works.
 
+### Updating or uninstalling
+
+Re-running the install command above automatically unloads any older `AgentPad` plugin version before opening the latest `AgentPad.lplug4` (click **Install** in Logi Options+ to finish loading the new build).
+
+To uninstall the Logi Options+ plugin, `Downloads/AgentPad` files, CLI, hooks, and MCP entries in one command:
+
+macOS:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/rickcrawford/agentpad/main/uninstall.sh | bash
+```
+
+Windows (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/rickcrawford/agentpad/main/uninstall.ps1 | iex
+```
+
 If anything doesn't work the way you expect during setup or daily use, please [open a GitHub issue](https://github.com/rickcrawford/agentpad/issues) with your OS and terminal app so I can fix it.
 
 ## Dialpad controls (optional)
@@ -132,7 +166,8 @@ Optional `~/.agentboard/config.json`:
   "fps": 10,
   "animations": true,
   "shows": true,
-  "banners": false,
+  "idleShows": true,
+  "idleSeconds": 120,
   "launchpad": true,
   "launchpadCwd": "~/projects",
   "launchers": ["claude", "agy", "codex", "copilot", "gemini", "cursor", "vscode", "iterm", "terminal"]
@@ -146,8 +181,8 @@ Built-in launcher IDs: `claude`, `agy`, `codex`, `copilot`, `gemini`, `aider`, `
 Building the plugin yourself requires the [.NET 10 SDK](https://dotnet.microsoft.com/download):
 
 ```bash
-dotnet run --project tests/AgentPad.Tests     # 30 unit tests (core, renderer, prompts, dialpad, workspace, bootstrap)
-bash tests/hooks-test.sh                      # 45 hook, CLI, ask, MCP, and installer tests
+dotnet run --project tests/AgentPad.Tests     # 32 unit tests (core, renderer, prompts, controls, shows, bootstrap)
+bash tests/hooks-test.sh                      # 46 hook, CLI, ask, MCP, install, and uninstall tests
 dotnet build -c Release src/AgentPadPlugin    # builds and hot-reloads into Logi Plugin Service
 bash scripts/pack.sh                          # writes dist/AgentPad.lplug4 + .lp5 profiles + OS archives
 ```

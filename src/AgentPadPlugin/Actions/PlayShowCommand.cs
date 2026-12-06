@@ -32,13 +32,7 @@ namespace Loupedeck.AgentPadPlugin
         protected override String GetCommandDisplayName(String actionParameter, PluginImageSize imageSize) => "";
 
         protected override BitmapImage GetCommandImage(String actionParameter, PluginImageSize imageSize) =>
-            Tail(actionParameter) switch
-            {
-                "giant" => FaceDrawer.Label(imageSize, "GEORGE", "9 keys", Theme.NeedsYou, false),
-                "star" => FaceDrawer.Label(imageSize, "star", "show", Theme.Running, false),
-                "confetti" => FaceDrawer.Label(imageSize, "party", "show", Theme.Done, false),
-                _ => FaceDrawer.Label(imageSize, "George", "& Willow", Theme.NeedsYou, false),
-            };
+            FaceDrawer.Control(imageSize, ControlDeck.ShowPreview(Tail(actionParameter)));
 
         private static String Tail(String p)
         {

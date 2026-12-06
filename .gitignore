@@ -7,3 +7,4 @@ dist/
 *.lplug4
 .DS_Store
 .local/
+.nuget/

@@ -178,6 +178,20 @@ VISIBLE_BASE="$HOME"
 VISIBLE_DIR="$VISIBLE_BASE/AgentPad"
 VISIBLE_LPLUG="$LPLUG"
 VISIBLE_KEYPAD="$HERE/profiles/AgentPad-Keypad.lp5"
+LOGI_PLUGINS_DIR="$HOME/Library/Application Support/Logi/LogiPluginService/Plugins"
+
+if [ "$MODE" = uninstall ]; then
+  if [ "$(uname -s)" = Darwin ] && [ "${AGENTPAD_SKIP_OPEN:-0}" != "1" ] && command -v open >/dev/null 2>&1; then
+    open "loupedeck:plugin/AgentPad/uninstall" >/dev/null 2>&1 || true
+    sleep 1
+  fi
+  if [ -d "$LOGI_PLUGINS_DIR/AgentPad" ] || [ -f "$LOGI_PLUGINS_DIR/AgentPad.link" ] || [ -f "$LOGI_PLUGINS_DIR/AgentPadPlugin.link" ]; then
+    say "Logi Options+ plugin"
+    rm -rf "$LOGI_PLUGINS_DIR/AgentPad" "$LOGI_PLUGINS_DIR/AgentPad.link" "$LOGI_PLUGINS_DIR/AgentPadPlugin.link"
+    say "  removed    $LOGI_PLUGINS_DIR/AgentPad"
+  fi
+  rm -rf "$VISIBLE_DIR" "$HOME/.agentboard/bin" "$HOME/.agentboard/release"
+fi
 
 if [ "$HOOKS_ONLY" = false ] && { [ -n "$LPLUG" ] || [ -f "$HERE/profiles/AgentPad-Keypad.lp5" ]; }; then
   if [ "$MODE" = install ]; then
@@ -206,26 +220,38 @@ fi
 if [ -n "$VISIBLE_LPLUG" ] && [ "$HOOKS_ONLY" = false ] && [ "${AGENTPAD_SKIP_OPEN:-0}" != "1" ]; then
   if [ "$MODE" = install ] && [ "$(uname -s)" = Darwin ] && command -v open >/dev/null 2>&1; then
     say "Logi Options+ plugin"
-    # LogiPluginService drops .lplug4 install events if the Logi Options+ GUI window is not open yet.
+    BUNDLE_VER="$(unzip -p "$VISIBLE_LPLUG" metadata/LoupedeckPackage.yaml 2>/dev/null | awk '/^version:/ { print $2; exit }' || true)"
+    INSTALLED_VER=""
+    if [ -f "$LOGI_PLUGINS_DIR/AgentPad/metadata/LoupedeckPackage.yaml" ]; then
+      INSTALLED_VER="$(awk '/^version:/ { print $2; exit }' "$LOGI_PLUGINS_DIR/AgentPad/metadata/LoupedeckPackage.yaml" || true)"
+    fi
+    # If an older plugin version is installed, unload and remove it first so LogiPluginService doesn't keep the old DLL loaded.
+    if [ -n "$INSTALLED_VER" ] && [ -n "$BUNDLE_VER" ] && [ "$INSTALLED_VER" != "$BUNDLE_VER" ]; then
+      say "  upgrading  removing older AgentPad ($INSTALLED_VER -> $BUNDLE_VER)..."
+      open "loupedeck:plugin/AgentPad/uninstall" >/dev/null 2>&1 || true
+      sleep 1
+      rm -rf "$LOGI_PLUGINS_DIR/AgentPad"
+    fi
+    # LogiPluginService drops .lplug4 install events if the Logi Options+ GUI window is not open and connected yet.
     OPTIONS_APP=""
     if [ -d "/Applications/logioptionsplus.app" ]; then OPTIONS_APP="/Applications/logioptionsplus.app"
     elif [ -d "$HOME/Applications/logioptionsplus.app" ]; then OPTIONS_APP="$HOME/Applications/logioptionsplus.app"; fi
     if [ -d "/Applications/Utilities/LogiPluginService.app" ] && ! pgrep -x LogiPluginService >/dev/null 2>&1; then
       open -g "/Applications/Utilities/LogiPluginService.app" >/dev/null 2>&1 || true
-      sleep 1
+      sleep 2
     fi
     if [ -n "$OPTIONS_APP" ]; then
       if pgrep -x logioptionsplus >/dev/null 2>&1; then
         open -a "$OPTIONS_APP" >/dev/null 2>&1 || true
-        sleep 1
+        sleep 1.5
       else
-        say "  starting   Logi Options+ so it can confirm plugin installation..."
+        say "  starting   Logi Options+ (waiting for UI connection)..."
         open -a "$OPTIONS_APP" >/dev/null 2>&1 || true
-        for _ in 1 2 3 4 5 6 7 8; do
+        for _ in 1 2 3 4 5 6 7 8 9 10; do
           pgrep -x logioptionsplus >/dev/null 2>&1 && break
           sleep 0.5
         done
-        sleep 3
+        sleep 6
       fi
     fi
     open "$VISIBLE_LPLUG" || say "  note: double-click $VISIBLE_LPLUG in Finder to install in Logi Options+"
@@ -256,5 +282,5 @@ case "$MODE" in
          say "  export PATH=\"\$HOME/.agentboard/bin:\$PATH\"" ;;
     esac ;;
   dry)       say "Dry run: nothing changed." ;;
-  uninstall) say "AgentPad hooks removed. (~/.agentboard is left in place; delete it if you like.)" ;;
+  uninstall) say "AgentPad plugin, Downloads/AgentPad, and hooks removed. (~/.agentboard/config.json kept if present.)" ;;
 esac

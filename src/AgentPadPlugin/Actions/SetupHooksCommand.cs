@@ -25,15 +25,7 @@ namespace Loupedeck.AgentPadPlugin
 
         protected override String GetCommandDisplayName(String actionParameter, PluginImageSize imageSize) => "";
 
-        protected override BitmapImage GetCommandImage(String actionParameter, PluginImageSize imageSize)
-        {
-            var count = PluginProvisioner.LastSetupTargetCount;
-            if (count >= 0)
-            {
-                return FaceDrawer.Label(imageSize, "READY", count > 0 ? $"{count} wired" : "bin ready", Theme.Done, true);
-            }
-
-            return FaceDrawer.Label(imageSize, "SETUP", "hooks + mcp", Rgba.Hex("#38BDF8"), false);
-        }
+        protected override BitmapImage GetCommandImage(String actionParameter, PluginImageSize imageSize) =>
+            FaceDrawer.Control(imageSize, ControlDeck.SetupHooks(PluginProvisioner.LastSetupTargetCount));
     }
 }
