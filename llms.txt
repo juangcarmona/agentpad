@@ -1,6 +1,6 @@
 # AgentPad
 
-> AgentPad is an open-source (MIT) Logi Options+ plugin, MCP server, and CLI that turns a Logitech MX Creative Keypad (9 LCD keys) and optional MX Creative Dialpad into a live status triage board, physical A/B/C prompt pad, terminal switcher, and idle app launchpad for AI coding agents on macOS and Windows.
+> AgentPad is an open-source (MIT) Logi Options+ plugin, MCP server, and CLI that turns a Logitech MX Creative Keypad (9 LCD keys) and optional MX Creative Dialpad into a live status board, physical A/B/C prompt pad, terminal switcher, and idle app launchpad for AI coding agents on macOS and Windows.
 
 AgentPad gives each concurrent coding agent session and sub-agent (Claude Code, OpenAI Codex CLI, Google Antigravity CLI `agy`, Gemini CLI, GitHub Copilot CLI, Cursor, Aider, or custom MCP/CLI agents) its own dedicated LCD key. Visual animations encode live telemetry: a campfire scales with tool-call velocity (with optional `0-100%` progress bars), a sleeping chibi cat highlights permission prompts and wakes up if left waiting over 2 minutes, green sparkles mark completion, and pressing a key focuses that agent's exact terminal tab or window. Agents can also ask multiple-choice questions (`A-G` with `★ REC` recommended badges) straight on the keypad via MCP (`agentpad_ask`, `agentpad_confirm`) or CLI (`agentpad ask`, `agentpad confirm`), and read physical MX Creative Dialpad steering dials (`mode`: `plan` | `careful` | `standard` | `autopilot`; `effort`: `fast` | `balanced` | `deep` | `max`).
 

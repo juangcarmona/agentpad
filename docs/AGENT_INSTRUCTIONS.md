@@ -18,7 +18,7 @@ I watch your progress on a status keypad. Report your state with the `agentpad` 
 (it's quick, prints nothing, and never fails the task; if it's missing, carry on without it):
 
 - When you start or resume work: `agentpad working "<one-line task>" --tool cursor` (add `--progress 0..100` when progress is measurable)
-- When asking a multiple-choice question (2–7 options): `agentpad ask "<short question>" "<Option A>" "<Option B>" --recommended 0 --tool cursor`
+- When asking a multiple-choice question (2 to 7 options): `agentpad ask "<short question>" "<Option A>" "<Option B>" --recommended 0 --tool cursor`
 - When asking a yes/no confirmation: `agentpad confirm "<short question>" --tool cursor`
 - Before you stop for free-form input: `agentpad wait "<the question, short>" --tool cursor`
 - When you finish: `agentpad done "<one-line result>" --tool cursor`

@@ -1,72 +1,82 @@
 # AgentPad
 
-Turn a **[Logitech MX Creative Keypad](https://link.amazon/B08f9yW2Y)** *(affiliate link)*—and optional **MX Creative Dialpad**—into a live mission-control deck, interactive A/B/C prompt pad, MCP server, and launcher for your AI coding agents on **macOS** and **Windows**.
+I built AgentPad because running four or five coding agents at once turns into a game of whack-a-mole across terminal tabs. One session finishes while you're reading code, another sits stuck on a bash permission prompt for ten minutes, and you only find out when you go looking for it.
 
-Stop hunting through a dozen terminal tabs to see which agent finished and which one is waiting on a question. AgentPad gives every session and sub-agent its own live LCD key, lets you answer multiple-choice agent questions straight from physical buttons, and turns into a one-tap **Launchpad** whenever nothing is running.
+AgentPad puts your sessions and their sub-agents onto the nine LCD keys of a [Logitech MX Creative Keypad](https://link.amazon/B08f9yW2Y) *(Amazon affiliate link; supports the project at no extra cost)*. Each key shows what one agent is doing, and pressing it brings that terminal forward. When nothing's running, the same nine keys act as a launchpad for your agents, editors, and shells.
 
 ![AgentPad modes on the MX Creative Keypad](docs/screenshot.png)
 
-## Why AgentPad
+## What the keys show
 
-- **Live multi-agent triage:** Works automatically with **Claude Code**, **Codex CLI**, **Antigravity CLI (`agy`)**, and **Gemini CLI**, plus Cursor, Aider, Copilot, or custom agents via MCP and CLI.
-- **Physical A/B/C question deck (`★ REC`):** When an agent calls `agentpad_ask` (MCP) or `agentpad ask` (CLI), the 9 keys morph into an interactive choice deck with the recommended option highlighted in green—tap a key to answer without touching your keyboard.
-- **One press jumps to the right terminal:** Focuses the exact tab in **iTerm2** or **Terminal.app** on macOS, or the owning **Windows Terminal / PowerShell / IDE** window on Windows.
-- **MX Creative Dialpad support (opt-in):** Spin the large dial to scrub across active agents or highlight choices `A–G`; roll the horizontal roller to steer agent **effort** (`fast`..`max`), **autonomy** (`plan`..`autopilot`), or keypad **calm/FPS**; bind a tactile corner button to **Accept ★ Recommended** in one blind press.
-- **Idle Launchpad:** When nothing is running, the nine keys launch **Claude**, **Antigravity**, **Codex**, **GitHub Copilot**, **Gemini**, **Cursor**, **VS Code**, **iTerm2 / Windows Terminal**, and **Terminal / PowerShell**.
+Hooks wire up Claude Code, Codex CLI, Antigravity CLI (`agy`), and Gemini CLI automatically. Cursor, Aider, Copilot, CI jobs, and scripts can report in through the `agentpad` CLI or the built-in MCP server.
 
-| Live Triage Board | Interactive Question Deck | Full-Pad 9-Key Show |
+| Live board | Question deck | Full-pad show |
 | :---: | :---: | :---: |
 | ![Live board](docs/board.gif) | ![Question deck](docs/question.png) | ![Giant cat across all 9 keys](docs/giant.gif) |
 
-| Key state | What it means |
+| Key | Meaning |
 |---|---|
-| **Blue comet + campfire** | Working. Flames scale with tool-call velocity (optional `0–100%` progress bar underneath). |
-| **Amber glow + napping cat** | Waiting on you. Escalates to **red + waving cat** after 2 min. |
-| **Question card + `A..G` keys** | Interactive multiple-choice prompt (`REC` marks the recommended choice; key 9 types in terminal). |
-| **Green outline + sparkles** | Finished. Shows the summary; sub-agents fade out over 10 min. |
-| **Red outline + smoke** | Stopped with an error (rate limit, API failure, failed `agentpad run`). |
-| **`+N` on key 9** | Overflow when > 9 agents are active. Press to page; waiting agents auto-swap onto page 1. |
+| Blue light circling the edge, campfire | Working. Every tool call feeds the fire, and it dies back to embers when calls stop, so a tiny flame on a running agent usually means it stalled. Optional 0 to 100% progress bar underneath. |
+| Amber glow, napping cat with z's | Waiting on you (permission prompt or question). After 2 minutes the key turns red and the cat wakes up and waves. |
+| Question card + `A` through `G` keys | Multiple-choice prompt from MCP or `agentpad ask`. A green `REC` badge marks the recommended answer; key 9 lets you type in the terminal instead. |
+| Green outline, checkmark, sparkles | Done, with the agent's last line underneath. Finished sub-agents fade out over 10 minutes. |
+| Red outline, smoke | Stopped with an error (rate limit, API error, or a failed `agentpad run`). |
+| `+3` on key 9 | More than 9 agents are active. Colored dots show the hidden ones' states; press key 9 to page through them. |
+| App icon + color pill | Idle launchpad when no agents are active (or after pressing *Clear finished*): Claude, Antigravity, Codex, GitHub Copilot, Gemini, Cursor, VS Code, iTerm2 or Windows Terminal, and Terminal or PowerShell. |
 
-## Hardware & Requirements
+Agents keep their key once assigned, so the board doesn't reshuffle under your finger. If you pass 9 agents and a hidden one needs your input, it swaps in for the least urgent visible key.
 
-- **[Logitech MX Creative Keypad](https://link.amazon/B08f9yW2Y)** *(Amazon affiliate link — supports this open-source project at no extra cost to you)*, MX Creative Console (Keypad + Dialpad), or Loupedeck Live / CT
-- [Logi Options+](https://www.logitech.com/software/logi-options-plus.html) **6.4+** (macOS or Windows)
-- **macOS:** `jq` (`brew install jq`) · **Windows:** PowerShell 5.1+ or 7+ (built in, no `jq` needed)
+When three or more agents are all busy and none are waiting on you, the nine keys occasionally dim into one 3x3 screen where a giant cat tracks a bouncing ball of yarn across the bezels, or a cat and kitten chase yarn row by row. When the last busy agent finishes, confetti falls. Shows pause automatically the moment something needs you.
 
-## Quickstart
+**Terminal switching caveats.** On macOS, pressing a key selects the exact tab in Terminal.app or iTerm2, since both expose tab TTYs to AppleScript. Ghostty, Warp, and VS Code's integrated terminal don't expose tab TTYs, so on macOS those show live status without switching tabs. On Windows, pressing a key brings the owning Windows Terminal, PowerShell, or editor window to the front, though Windows Terminal doesn't expose an API to switch its internal tabs from outside.
 
-### 1. Install (Prebuilt Release — no .NET SDK needed)
+## Setup (macOS and Windows)
 
-**macOS:**
+You need Logi Options+ 6.4 or newer and an [MX Creative Keypad](https://link.amazon/B08f9yW2Y) *(affiliate link)*, MX Creative Console, or Loupedeck Live/CT. macOS uses `jq` (`brew install jq`); Windows uses built-in PowerShell with no extra packages.
+
+### Prebuilt release (no .NET SDK needed)
+
+On macOS:
+
 ```bash
 curl -fsSL https://github.com/rickcrawford/agentpad/releases/latest/download/agentpad-macos.tar.gz | tar -xz
 cd agentpad-*
-bash scripts/install.sh --with-mcp     # wires hooks, registers MCP server, opens AgentPad.lplug4
+bash scripts/install.sh --with-mcp     # backs up configs, wires hooks + MCP, opens AgentPad.lplug4
 ```
 
-**Windows (PowerShell):**
-Download `agentpad-windows.zip` from [GitHub Releases](https://github.com/rickcrawford/agentpad/releases/latest), extract it, and run:
+On Windows, download `agentpad-windows.zip` from [GitHub Releases](https://github.com/rickcrawford/agentpad/releases/latest), unzip it, and run:
+
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
 ```
 
-### 2. Map Keys (and Optional Dialpad) in Logi Options+
+### Mapping the keys in Logi Options+
 
-1. **MX Creative Keypad:** Under **AgentPad → Agent keys**, drag **Agent 1 … Agent 9** onto the nine LCD keys in order.
-2. **MX Creative Dialpad (optional):** Under **Agent dialpad**, assign **Scrub agents & choices** to the large dial, **Agent effort roller** (or **Autonomy mode roller** / **Keypad calm roller**) to the horizontal roller, and **Accept recommended / Next waiting** + **Confirm choice** to the tactile buttons.
-3. Restart running agent sessions to pick up hooks, or preview immediately with `bash scripts/demo.sh`.
+1. Open [Logi Options+](https://www.logitech.com/software/logi-options-plus.html), pick your keypad, and select a profile (*All applications* keeps it visible everywhere).
+2. Under **AgentPad > Agent keys**, drag **Agent 1** through **Agent 9** onto the nine keys in order.
+3. Restart any agent sessions that were already running so they pick up the hooks, or run `bash scripts/demo.sh` to put a pretend team on the pad for 90 seconds.
 
-## MCP Server & `agentpad` CLI
+The first time you press a key on macOS, the OS will ask if *Logi Plugin Service* can control Terminal or iTerm2. Allow it so tab switching works.
 
-Register the zero-dependency stdio MCP server (`bash scripts/install.sh --with-mcp`, or `claude mcp add agentpad -- ~/.agentboard/bin/agentpad mcp`, or `agentpad mcp-config`) to give any MCP agent five hardware tools:
+## Dialpad controls (optional)
 
-- `agentpad_ask` — ask a multiple-choice question (`A–G`) with `recommended` highlight on the keypad and wait for the user's button press.
-- `agentpad_confirm` — 1-tap `Approve` (`★ REC`) / `Reject` hardware confirmation.
-- `agentpad_status` — report `working` / `wait` / `done` / `error` + optional `0–100%` `progress` bar and sub-agent `parent_id` / `role`.
-- `agentpad_get_steering` — read physical Dialpad `mode` (`plan` | `careful` | `standard` | `autopilot`) and `effort` (`fast` | `balanced` | `deep` | `max`).
-- `agentpad_list_agents` — inspect all active agent sessions and pending questions.
+If you also have the MX Creative Dialpad, AgentPad adds actions under **Agent dialpad** that pair the rotary controls with the four corner buttons (since the MX Dialpad's main dial doesn't click down):
 
-Or call the `agentpad` CLI directly from any script, hook, or agent (`~/.agentboard/bin` on `PATH`):
+- **Scrub agents & choices** (large dial): turns a cyan highlight ring across active agents and switches your terminal as you spin, or steps through choices `A` to `G` when a question is on the keypad.
+- **Agent effort / Autonomy mode / Keypad calm** (horizontal roller): writes your preferred effort (`fast`, `balanced`, `deep`, `max`) or autonomy mode (`plan`, `careful`, `standard`, `autopilot`) to `~/.agentboard/mode.json` so agents can check it before starting work. Or bind the roller to keypad calm to dial motion down to 0 fps when you want a still desk.
+- **Accept recommended / Confirm choice** (corner buttons): one blind press accepts the `REC` answer on a prompt, or jumps to the longest-waiting agent when no question is up.
+
+## Answering agent questions (MCP and CLI)
+
+Running `bash scripts/install.sh --with-mcp` (or `claude mcp add agentpad -- ~/.agentboard/bin/agentpad mcp`, or `agentpad mcp-config`) registers a local stdio MCP server written in standard-library Python. It gives agents five tools:
+
+- `agentpad_ask`: puts a 2 to 7 option question on the keypad, highlights `recommended` if given, and blocks until you press a key.
+- `agentpad_confirm`: puts `Approve` (`REC`) and `Reject` on keys 2 and 3 for quick sign-off.
+- `agentpad_status`: updates an agent or sub-agent key, including an optional 0 to 100 `progress` bar.
+- `agentpad_get_steering`: reads the Dialpad's `mode` and `effort` from `~/.agentboard/mode.json`.
+- `agentpad_list_agents`: returns active agent slots and queued questions.
+
+You can do the same from shell scripts, Makefiles, or custom hooks with `~/.agentboard/bin` on your `PATH`:
 
 ```bash
 agentpad working "migrating schema" --progress 60 --tool cursor
@@ -76,9 +86,9 @@ agentpad mode                                # prints {"mode":"standard","effort
 agentpad run --name nightly --tool ci -- make test
 ```
 
-See [docs/AGENT_INSTRUCTIONS.md](docs/AGENT_INSTRUCTIONS.md) for prompt snippets and JSON schemas.
+Prompt snippets for `CLAUDE.md` or `.cursor/rules` and the JSON file format live in [docs/AGENT_INSTRUCTIONS.md](docs/AGENT_INSTRUCTIONS.md). Machine-readable summaries are in [AGENTS.md](AGENTS.md) and [llms.txt](llms.txt).
 
-## Configuration
+## Settings
 
 Optional `~/.agentboard/config.json`:
 
@@ -94,20 +104,19 @@ Optional `~/.agentboard/config.json`:
 }
 ```
 
-## Build from Source
+Built-in launcher IDs: `claude`, `agy`, `codex`, `copilot`, `gemini`, `aider`, `cursor`, `vscode`, `zed`, `windsurf`, `iterm`, `wt`, `ghostty`, `warp`, `terminal`, `pwsh`, or any command in your `PATH`.
 
-Requires the [.NET 10 SDK](https://dotnet.microsoft.com/download):
+## Building from source
+
+Building the plugin yourself requires the [.NET 10 SDK](https://dotnet.microsoft.com/download):
 
 ```bash
-dotnet run --project tests/AgentPad.Tests     # 28 core, prompt, dialpad & adversarial unit tests
-bash tests/hooks-test.sh                      # 44 hook, CLI, ask & MCP integration tests
-dotnet build -c Release src/AgentPadPlugin    # builds & hot-reloads into Logi Plugin Service
-bash scripts/pack.sh                          # packages dist/AgentPad.lplug4 + macOS/Windows bundles
+dotnet run --project tests/AgentPad.Tests     # 28 unit tests (core, renderer, prompts, dialpad)
+bash tests/hooks-test.sh                      # 44 hook, CLI, ask, and MCP tests
+dotnet build -c Release src/AgentPadPlugin    # builds and hot-reloads into Logi Plugin Service
+bash scripts/pack.sh                          # writes dist/AgentPad.lplug4 + macOS and Windows archives
 ```
 
-AI / LLM discovery: [AGENTS.md](AGENTS.md) · [llms.txt](llms.txt).
+## License
 
-## Credits & License
-
-Plugin packaging follows Logitech's [Actions SDK](https://github.com/Logitech/actions-sdk).
-Released under the **MIT License** — see [LICENSE](LICENSE).
+Plugin packaging follows Logitech's [Actions SDK](https://github.com/Logitech/actions-sdk). MIT License; see [LICENSE](LICENSE).

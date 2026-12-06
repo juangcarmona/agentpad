@@ -10,10 +10,10 @@ This file serves two audiences:
 
 ### Via MCP (`agentpad mcp`)
 If the `agentpad` MCP server is connected, prefer its structured hardware tools:
-- **`agentpad_get_steering`** — Call before starting non-trivial tasks to respect the user's physical MX Creative Dialpad settings (`mode`: `plan` | `careful` | `standard` | `autopilot`; `effort`: `fast` | `balanced` | `deep` | `max`).
-- **`agentpad_ask`** — When presenting 2–7 discrete choices, send `question`, `options`, and optional `recommended` (0-based index) so the user can answer with a single tap on their keypad. If the response has `cancelled: true` (`reason: "terminal"`), ask in chat and wait for typed input.
-- **`agentpad_confirm`** — Use for 1-tap `Approve` / `Reject` gates.
-- **`agentpad_status`** — Report `working` (with optional `progress: 0..100`), `wait`, `done`, `error`, or `end` (pass `parent_id` and `role` for sub-agents).
+- `agentpad_get_steering`: Call before starting non-trivial tasks to respect the user's physical MX Creative Dialpad settings (`mode`: `plan` | `careful` | `standard` | `autopilot`; `effort`: `fast` | `balanced` | `deep` | `max`).
+- `agentpad_ask`: When presenting 2 to 7 discrete choices, send `question`, `options`, and optional `recommended` (0-based index) so the user can answer with a single tap on their keypad. If the response has `cancelled: true` (`reason: "terminal"`), ask in chat and wait for typed input.
+- `agentpad_confirm`: Use for 1-tap `Approve` / `Reject` gates.
+- `agentpad_status`: Report `working` (with optional `progress: 0..100`), `wait`, `done`, `error`, or `end` (pass `parent_id` and `role` for sub-agents).
 
 ### Via CLI (`agentpad`)
 If `agentpad` is on `PATH` (or `~/.agentboard/bin/agentpad`):
@@ -32,15 +32,15 @@ agentpad done "migration complete, tests green" --tool cursor
 
 ### Architecture Map
 
-- `src/AgentPad.Core/` — **Pure .NET 10 library with zero external or native dependencies.**
-  - `Canvas.cs` — Signed-distance-field (SDF) anti-aliased rasterizer + minimal CRC32/ZLib PNG encoder.
-  - `KeyFace.cs` & `Whimsy.cs` — Stateless key renderer (`KeyFace.Render`), progress bars, interactive Question Deck cards (`QuestionHeader`, `QuestionOption` with `REC`, `QuestionTerminal`), Dialpad selection halo, campfire, chibi cat, and 9-key Giant Cat show.
-  - `Interactive.cs` — `QuestionPrompt`, `PromptStore` (`~/.agentboard/questions` → `~/.agentboard/answers`), and `SteeringStore` (`~/.agentboard/mode.json`).
-  - `Launchpad.cs` — Idle-state 9-key Launchpad catalog, custom vector icons, and macOS/Windows app & terminal launching.
-  - `Board.cs`, `SlotStore.cs` & `AgentHub.cs` — Sticky 9-key assignment, prompt deck override, Dialpad scrub/confirm, dirty-signature diffing (zero idle USB redraws), and animation clock.
-  - `TerminalFocus.cs` — Focuses `iTerm2`/`Terminal.app` tabs on macOS and terminal/IDE windows by PID ancestry on Windows.
-- `src/AgentPadPlugin/` — Logi Actions SDK (`Loupedeck`) plugin: 9 slot keys (`AgentSlotCommand`), Dialpad rotary adjustments (`AgentScrubDial`, `AgentSteeringDial`), Dialpad tactile buttons (`DialpadButtonCommand`), utility keys, and standalone launchers.
-- `hooks/` — `agentpad-mcp.py` (stdlib Python 3 stdio MCP server), `agent-status` + `agentpad` (POSIX), and `agent-status.ps1` + `agentpad.ps1` + `agentpad.cmd` (Windows PowerShell).
+- `src/AgentPad.Core/`: Pure .NET 10 library with zero external or native dependencies.
+  - `Canvas.cs`: Signed-distance-field (SDF) anti-aliased rasterizer + minimal CRC32/ZLib PNG encoder.
+  - `KeyFace.cs` & `Whimsy.cs`: Stateless key renderer (`KeyFace.Render`), progress bars, interactive Question Deck cards (`QuestionHeader`, `QuestionOption` with `REC`, `QuestionTerminal`), Dialpad selection halo, campfire, chibi cat, and 9-key Giant Cat show.
+  - `Interactive.cs`: `QuestionPrompt`, `PromptStore` (`~/.agentboard/questions` to `~/.agentboard/answers`), and `SteeringStore` (`~/.agentboard/mode.json`).
+  - `Launchpad.cs`: Idle-state 9-key Launchpad catalog, custom vector icons, and macOS/Windows app & terminal launching.
+  - `Board.cs`, `SlotStore.cs` & `AgentHub.cs`: Sticky 9-key assignment, prompt deck override, Dialpad scrub/confirm, dirty-signature diffing (zero idle USB redraws), and animation clock.
+  - `TerminalFocus.cs`: Focuses `iTerm2`/`Terminal.app` tabs on macOS and terminal/IDE windows by PID ancestry on Windows.
+- `src/AgentPadPlugin/`: Logi Actions SDK (`Loupedeck`) plugin: 9 slot keys (`AgentSlotCommand`), Dialpad rotary adjustments (`AgentScrubDial`, `AgentSteeringDial`), Dialpad tactile buttons (`DialpadButtonCommand`), utility keys, and standalone launchers.
+- `hooks/`: `agentpad-mcp.py` (stdlib Python 3 stdio MCP server), `agent-status` + `agentpad` (POSIX), and `agent-status.ps1` + `agentpad.ps1` + `agentpad.cmd` (Windows PowerShell).
 
 ### Non-Negotiable Engineering Invariants
 
