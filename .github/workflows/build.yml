@@ -58,15 +58,17 @@ jobs:
           if ($slot51.progress -ne 75 -or $slot51.project -ne "ps51app") { throw "PS 5.1 progress slot failed: $($slot51 | ConvertTo-Json)" }
 
           $fakeHome = Join-Path $env:RUNNER_TEMP "agentpad-win-home"
-          New-Item -ItemType Directory -Force -Path (Join-Path $fakeHome ".claude") | Out-Null
+          New-Item -ItemType Directory -Force -Path (Join-Path $fakeHome ".claude"), (Join-Path $fakeHome "Downloads") | Out-Null
           [System.IO.File]::WriteAllText((Join-Path $fakeHome ".claude/settings.json"), '{"theme":"dark"}')
           [System.IO.File]::WriteAllText((Join-Path $fakeHome ".claude.json"), '{}')
           $env:AGENTPAD_HOME_ROOT = $fakeHome
-          powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File ./scripts/install.ps1 -HooksOnly -WithMcp
+          $env:AGENTPAD_SKIP_OPEN = "1"
+          powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File ./scripts/install.ps1 -WithMcp
           $claudeSettings = Get-Content -Raw (Join-Path $fakeHome ".claude/settings.json") | ConvertFrom-Json
           $claudeMcp = Get-Content -Raw (Join-Path $fakeHome ".claude.json") | ConvertFrom-Json
           if ($claudeSettings.theme -ne "dark" -or -not $claudeSettings.hooks.SessionStart) { throw "Windows install.ps1 hook merge failed" }
           if ($claudeMcp.mcpServers.agentpad.command -ne "powershell.exe") { throw "Windows install.ps1 -WithMcp failed" }
+          if (-not (Test-Path (Join-Path $fakeHome "Downloads/AgentPad/AgentPad-Keypad.lp5"))) { throw "Windows install.ps1 did not export Downloads\AgentPad\AgentPad-Keypad.lp5" }
 
       - name: Compile check against stub API
         run: dotnet build -c Release -p:StubPluginApi=true src/AgentPadPlugin/AgentPadPlugin.csproj

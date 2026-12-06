@@ -46,6 +46,7 @@ namespace AgentPad.Tests
             Run(nameof(QuestionDeckAnswersViaKeypadAndDialpad), QuestionDeckAnswersViaKeypadAndDialpad);
             Run(nameof(SteeringStorePersistsModeAndEffort), SteeringStorePersistsModeAndEffort);
             Run(nameof(WorkspaceSummaryAndEntryBadgeRenderCleanly), WorkspaceSummaryAndEntryBadgeRenderCleanly);
+            Run(nameof(HookBootstrapExtractsSafelyAndConfiguresIdempotently), HookBootstrapExtractsSafelyAndConfiguresIdempotently);
 
             Console.WriteLine();
             Console.WriteLine($"{_passed} passed, {Failures.Count} failed");
@@ -607,6 +608,62 @@ namespace AgentPad.Tests
             }
 
             Directory.Delete(root, true);
+        }
+
+        private static void HookBootstrapExtractsSafelyAndConfiguresIdempotently()
+        {
+            var home = Path.Combine(Path.GetTempPath(), "agentpad-boot-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(Path.Combine(home, "Downloads"));
+            Directory.CreateDirectory(Path.Combine(home, ".claude"));
+            Directory.CreateDirectory(Path.Combine(home, ".codex"));
+            Directory.CreateDirectory(Path.Combine(home, ".gemini", "antigravity-cli"));
+            Directory.CreateDirectory(Path.Combine(home, ".cursor"));
+            File.WriteAllText(
+                Path.Combine(home, ".claude", "settings.json"),
+                "{\"theme\":\"dark\",\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"/usr/local/bin/other-hook\"}]}]}}\n");
+            File.WriteAllText(Path.Combine(home, ".gemini", "settings.json"), "{}\n");
+
+            var assets = new Dictionary<String, Byte[]>
+            {
+                ["agent-status"] = System.Text.Encoding.UTF8.GetBytes("#!/bin/sh\necho ok\n"),
+                ["agentpad"] = System.Text.Encoding.UTF8.GetBytes("#!/bin/sh\necho cli\n"),
+                ["agentpad-mcp.py"] = System.Text.Encoding.UTF8.GetBytes("# mcp\n"),
+                ["agent-status.ps1"] = System.Text.Encoding.UTF8.GetBytes("# ps1\n"),
+                ["agentpad.ps1"] = System.Text.Encoding.UTF8.GetBytes("# cli ps1\n"),
+                ["agentpad.cmd"] = System.Text.Encoding.UTF8.GetBytes("@echo off\r\n"),
+                ["AgentPad-Keypad.lp5"] = new Byte[] { 0x50, 0x4B, 0x03, 0x04 },
+                ["AgentPad-Dialpad.lp5"] = new Byte[] { 0x50, 0x4B, 0x03, 0x04 },
+            };
+
+            // 1. Startup extraction only writes ~/.agentboard/bin and never touches ~/.claude or ~/Downloads.
+            var extracted = HookBootstrap.ExtractRuntimeFiles(assets, home, exportDownloads: false, isWindowsOverride: false);
+            Assert(extracted == 3, $"expected 3 unix bin files, got {extracted}");
+            Assert(File.Exists(Path.Combine(home, ".agentboard", "bin", "agent-status")), "agent-status extracted");
+            Assert(!File.Exists(Path.Combine(home, "Downloads", "AgentPad", "AgentPad-Keypad.lp5")), "startup does not write Downloads");
+            Assert(!File.Exists(Path.Combine(home, ".claude", "settings.json.agentpad.bak")), "startup does not touch ~/.claude/settings.json");
+
+            // 2. Explicit user setup wires hooks + MCP, creates .agentpad.bak backups, preserves user hooks, and exports Downloads/AgentPad/*.lp5.
+            var res = HookBootstrap.ConfigureAgentHooks(assets, home, wireMcp: true, exportDownloads: true, isWindowsOverride: false);
+            Assert(res.UpdatedFiles > 0 && res.ConfiguredTargets.Contains("claude") && res.ConfiguredTargets.Contains("agy"), "configured unix hooks");
+            Assert(File.Exists(Path.Combine(home, ".claude", "settings.json.agentpad.bak")), "created .agentpad.bak backup");
+            Assert(File.Exists(Path.Combine(home, "Downloads", "AgentPad", "AgentPad-Keypad.lp5")), "exported Keypad .lp5 to Downloads/AgentPad");
+            var claudeText = File.ReadAllText(Path.Combine(home, ".claude", "settings.json"));
+            Assert(claudeText.Contains("other-hook") && claudeText.Contains("agent-status"), "preserved user hook alongside agent-status");
+
+            // 3. Immediate re-run is idempotent (0 files rewritten).
+            var res2 = HookBootstrap.ConfigureAgentHooks(assets, home, wireMcp: true, exportDownloads: true, isWindowsOverride: false);
+            Assert(res2.UpdatedFiles == 0, $"expected idempotent 0 updates, got {res2.UpdatedFiles}");
+
+            // 4. Windows mode writes powershell.exe hook + MCP commands cleanly.
+            var homeWin = Path.Combine(Path.GetTempPath(), "agentpad-boot-win-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(Path.Combine(homeWin, ".claude"));
+            var resWin = HookBootstrap.ConfigureAgentHooks(assets, homeWin, wireMcp: true, exportDownloads: true, isWindowsOverride: true);
+            Assert(resWin.UpdatedFiles > 0 && File.Exists(Path.Combine(homeWin, ".agentboard", "bin", "agent-status.ps1")), "windows scripts extracted");
+            var claudeMcp = File.ReadAllText(Path.Combine(homeWin, ".claude.json"));
+            Assert(claudeMcp.Contains("powershell.exe") && claudeMcp.Contains("agentpad.ps1"), "windows MCP uses powershell.exe");
+
+            Directory.Delete(home, true);
+            Directory.Delete(homeWin, true);
         }
     }
 

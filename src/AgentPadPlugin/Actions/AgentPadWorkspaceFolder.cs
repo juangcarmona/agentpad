@@ -25,6 +25,7 @@ namespace Loupedeck.AgentPadPlugin
         private Action _onSummaryChanged;
         private Action _onWaitingChanged;
         private Action _onSteeringChanged;
+        private Action _onSetupCompleted;
 
         public AgentPadWorkspaceFolder()
         {
@@ -46,8 +47,8 @@ namespace Loupedeck.AgentPadPlugin
             list.Add(this.CreateCommandName("clear_done"));
             list.Add(this.CreateCommandName("cycle_mode"));
             list.Add(this.CreateCommandName("cycle_effort"));
+            list.Add(this.CreateCommandName("setup_hooks"));
             list.Add(this.CreateCommandName("show_giant"));
-            list.Add(this.CreateCommandName("show_parade"));
             list.Add(this.CreateCommandName("show_confetti"));
             list.Add(this.CreateCommandName("exit"));
             this._actions = list.ToArray();
@@ -83,12 +84,20 @@ namespace Loupedeck.AgentPadPlugin
                     this.CommandImageChanged("accept_rec");
                 }
             };
+            this._onSetupCompleted = () =>
+            {
+                if (this._isLoaded && this._isOpen && this.Plugin != null)
+                {
+                    this.CommandImageChanged("setup_hooks");
+                }
+            };
 
             this._isLoaded = true;
             AgentPadPlugin.Hub.KeyChanged += this._onKeyChanged;
             AgentPadPlugin.Hub.SummaryChanged += this._onSummaryChanged;
             AgentPadPlugin.Hub.WaitingChanged += this._onWaitingChanged;
             AgentPadPlugin.Hub.SteeringChanged += this._onSteeringChanged;
+            PluginProvisioner.SetupCompleted += this._onSetupCompleted;
             return true;
         }
 
@@ -113,6 +122,11 @@ namespace Loupedeck.AgentPadPlugin
             if (this._onSteeringChanged != null)
             {
                 AgentPadPlugin.Hub.SteeringChanged -= this._onSteeringChanged;
+            }
+
+            if (this._onSetupCompleted != null)
+            {
+                PluginProvisioner.SetupCompleted -= this._onSetupCompleted;
             }
 
             return true;
@@ -204,6 +218,9 @@ namespace Loupedeck.AgentPadPlugin
                 "clear_done" => FaceDrawer.Label(imageSize, "clear", "finished", Theme.Done, false),
                 "cycle_mode" => FaceDrawer.Label(imageSize, st.Mode, "autonomy", Theme.NeedsYou, st.Mode != "standard"),
                 "cycle_effort" => FaceDrawer.Label(imageSize, st.Effort, "effort", Rgba.Hex("#A57CF0"), st.Effort != "balanced"),
+                "setup_hooks" => PluginProvisioner.LastSetupTargetCount >= 0
+                    ? FaceDrawer.Label(imageSize, "READY", PluginProvisioner.LastSetupTargetCount > 0 ? $"{PluginProvisioner.LastSetupTargetCount} wired" : "bin ready", Theme.Done, true)
+                    : FaceDrawer.Label(imageSize, "SETUP", "hooks + mcp", Rgba.Hex("#38BDF8"), false),
                 "show_giant" => FaceDrawer.Label(imageSize, "BIG", "cat", Theme.NeedsYou, false),
                 "show_parade" => FaceDrawer.Label(imageSize, "cat", "parade", Theme.NeedsYou, false),
                 "show_confetti" => FaceDrawer.Label(imageSize, "party", "show", Theme.Done, false),
@@ -295,6 +312,9 @@ namespace Loupedeck.AgentPadPlugin
                     break;
                 case "cycle_effort":
                     AgentPadPlugin.Hub.StepEffort(1);
+                    break;
+                case "setup_hooks":
+                    PluginProvisioner.SetupHooksAndProfiles();
                     break;
                 case "show_giant":
                     AgentPadPlugin.Hub.PlayShow(ShowKind.GiantCat);

@@ -50,7 +50,7 @@ Windows (PowerShell):
 irm https://raw.githubusercontent.com/rickcrawford/agentpad/main/install.ps1 | iex
 ```
 
-That checks the SHA-256 signature against the latest GitHub release, backs up your existing agent configs (`*.agentpad.bak`), wires up hooks and the MCP server, and opens `AgentPad.lplug4` in Logi Options+. On macOS it installs `jq` via Homebrew if you don't already have it.
+That checks the SHA-256 signature against the latest GitHub release, backs up your existing agent configs (`*.agentpad.bak`), wires up hooks and the MCP server, copies `AgentPad.lplug4` and the `.lp5` profiles into `~/Downloads/AgentPad/` on macOS or `%USERPROFILE%\Downloads\AgentPad\` on Windows, launches Logi Options+, and opens `AgentPad.lplug4`. Click **Install** (or **Continue**) on the AgentPad prompt in Logi Options+ before importing a profile. On macOS the script also installs `jq` via Homebrew if you don't already have it.
 
 **Download and inspect first (two commands):**
 
@@ -73,19 +73,25 @@ powershell -ExecutionPolicy Bypass -File .\agentpad-*\scripts\install.ps1 -WithM
 
 ```text
 Install AgentPad (https://github.com/rickcrawford/agentpad) on this machine:
-1. Check my OS, inspect https://raw.githubusercontent.com/rickcrawford/agentpad/main/install.sh (macOS) or https://raw.githubusercontent.com/rickcrawford/agentpad/main/install.ps1 (Windows), and run it so it verifies SHA256SUMS from the latest release, backs up configs, wires hooks + MCP, and opens AgentPad.lplug4 in Logi Options+.
+1. Check my OS, inspect https://raw.githubusercontent.com/rickcrawford/agentpad/main/install.sh (macOS) or https://raw.githubusercontent.com/rickcrawford/agentpad/main/install.ps1 (Windows), and run it so it verifies SHA256SUMS from the latest release, backs up configs, wires hooks + MCP, exports files to Downloads/AgentPad, and opens AgentPad.lplug4 in Logi Options+.
 2. Add ~/.agentboard/bin to my PATH if missing and verify `agentpad mode` works.
-3. Give me the local path to AgentPad-Keypad.lp5 and tell me how to drag "AgentPad Workspace (all 9 keys)" onto a single key or import the profile in Logi Options+.
+3. Remind me to click Install on the AgentPad plugin prompt in Logi Options+ first, then give me the Downloads/AgentPad/AgentPad-Keypad.lp5 path and explain both the 1-button "AgentPad Workspace (all 9 keys)" option and "+ > Import Profile".
 ```
 
 ### Step 2: Add it to Logi Options+
 
-You don't have to drag nine actions onto nine keys one by one. Pick whichever fits how you use your pad:
+First, make sure you clicked **Install** on the `AgentPad` plugin prompt in Logi Options+ (if you missed it, double-click `AgentPad.lplug4` inside `Downloads/AgentPad`). Importing a profile before the plugin is installed makes Logi Options+ show *Action not available* on the keys.
+
+Once the plugin is installed, you don't have to drag nine actions onto nine keys one by one. Pick whichever fits how you use your pad:
 
 1. **One button on your current profile.** In [Logi Options+](https://www.logitech.com/software/logi-options-plus.html), drag **AgentPad Workspace (all 9 keys)** from **AgentPad > Agent keys** onto any single key. Closed, that button shows a live summary badge (running count, campfire, napping cat, or `ASK`). Tap it to open all nine AgentPad keys on page 1 and controls on page 2 (`>`); hold any key for half a second to exit back to your main layout.
-2. **Import a full profile.** In the top profile bar of Logi Options+, click **`+` > Import Profile** and pick `~/.agentboard/release/current/profiles/AgentPad-Keypad.lp5` (or `profiles/AgentPad-Keypad.lp5` inside the extracted folder, plus `AgentPad-Dialpad.lp5` if you have the Dialpad). That populates all nine agent keys on page 1 and utility/show controls on page 2 in one import. **Agent 1** through **Agent 9** are also under **AgentPad > Agent keys** if you prefer placing individual keys yourself.
+2. **Import a full profile.** In the top profile bar of Logi Options+, click **`+` > Import Profile** and open **`Downloads/AgentPad/AgentPad-Keypad.lp5`** in Finder (`~/Downloads/AgentPad/AgentPad-Keypad.lp5` on macOS) or File Explorer (`%USERPROFILE%\Downloads\AgentPad\AgentPad-Keypad.lp5` on Windows), plus `AgentPad-Dialpad.lp5` if you have the Dialpad. That populates all nine agent keys on page 1 and utility/show controls on page 2 in one import. **Agent 1** through **Agent 9** are also under **AgentPad > Agent keys** if you prefer placing individual keys yourself.
+
+**Installing from the Logi Marketplace (no terminal installer needed).** `AgentPad.lplug4` also works standalone when installed from the Logi Marketplace: it unpacks `~/.agentboard/bin` automatically, and pressing **Setup agent hooks & MCP** (under **AgentPad > Agent tools** or on page 2 of the workspace/profile) wires Claude, Codex, Antigravity, and Gemini hooks + MCP and writes the `.lp5` profiles into `Downloads/AgentPad` in one tap. Details for Marketplace packaging live in [docs/MARKETPLACE.md](docs/MARKETPLACE.md).
 
 Restart any agent sessions that were already running so they pick up the hooks, or run `bash ~/.agentboard/release/current/scripts/demo.sh` (or `bash scripts/demo.sh` from a clone) to put a pretend team on the pad for 90 seconds. The first time you press a key on macOS, allow *Logi Plugin Service* to control Terminal or iTerm2 so tab switching works.
+
+If anything doesn't work the way you expect during setup or daily use, please [open a GitHub issue](https://github.com/rickcrawford/agentpad/issues) with your OS and terminal app so I can fix it.
 
 ## Dialpad controls (optional)
 
@@ -140,11 +146,15 @@ Built-in launcher IDs: `claude`, `agy`, `codex`, `copilot`, `gemini`, `aider`, `
 Building the plugin yourself requires the [.NET 10 SDK](https://dotnet.microsoft.com/download):
 
 ```bash
-dotnet run --project tests/AgentPad.Tests     # 29 unit tests (core, renderer, prompts, dialpad, workspace)
-bash tests/hooks-test.sh                      # 44 hook, CLI, ask, and MCP tests
+dotnet run --project tests/AgentPad.Tests     # 30 unit tests (core, renderer, prompts, dialpad, workspace, bootstrap)
+bash tests/hooks-test.sh                      # 45 hook, CLI, ask, MCP, and installer tests
 dotnet build -c Release src/AgentPadPlugin    # builds and hot-reloads into Logi Plugin Service
 bash scripts/pack.sh                          # writes dist/AgentPad.lplug4 + .lp5 profiles + OS archives
 ```
+
+## Problems or feedback
+
+Run into "Action not available", a terminal that won't focus, or a hook snag? Please open an issue at [github.com/rickcrawford/agentpad/issues](https://github.com/rickcrawford/agentpad/issues).
 
 ## License
 

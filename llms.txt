@@ -11,7 +11,7 @@ AgentPad gives each concurrent coding agent session and sub-agent (Claude Code, 
 
 ## Core Capabilities
 
-- **One-line auto-install & fast Options+ setup:** `curl -fsSL https://raw.githubusercontent.com/rickcrawford/agentpad/main/install.sh | bash` (macOS) and `irm https://raw.githubusercontent.com/rickcrawford/agentpad/main/install.ps1 | iex` (Windows) verify SHA-256 release checksums, install hooks/CLI/MCP, and open `AgentPad.lplug4`. In Logi Options+, drag a single `AgentPad Workspace (all 9 keys)` button onto any key, or import `AgentPad-Keypad.lp5` and `AgentPad-Dialpad.lp5` via `+ > Import Profile`.
+- **One-line auto-install & standalone Marketplace support:** `curl -fsSL https://raw.githubusercontent.com/rickcrawford/agentpad/main/install.sh | bash` (macOS) and `irm https://raw.githubusercontent.com/rickcrawford/agentpad/main/install.ps1 | iex` (Windows) verify SHA-256 release checksums, install hooks/CLI/MCP, save `.lplug4` and `.lp5` profiles into `Downloads/AgentPad`, launch Logi Options+, and open `AgentPad.lplug4`. When installed directly from the Logi Marketplace, `AgentPad.lplug4` extracts `~/.agentboard/bin` automatically and includes a 1-tap `Setup agent hooks & MCP` button. In Logi Options+, drag a single `AgentPad Workspace (all 9 keys)` button onto any key, or import `Downloads/AgentPad/AgentPad-Keypad.lp5` and `AgentPad-Dialpad.lp5` via `+ > Import Profile`.
 - **Zero-config lifecycle hooks:** `scripts/install.sh` (macOS, supports `--with-mcp`) and `scripts/install.ps1` (Windows, supports `-WithMcp`) configure silent, atomic hooks for Claude Code, Codex CLI, Antigravity CLI (`agy`), and Gemini CLI.
 - **Built-in stdio MCP server (`agentpad mcp`):** Exposes `agentpad_ask`, `agentpad_confirm`, `agentpad_status`, `agentpad_get_steering`, and `agentpad_list_agents` plus `agentpad://steering` and `agentpad://board` resources with zero third-party dependencies.
 - **Interactive 9-key Question Deck:** Renders question context on Key 1, options `A..G` on Keys 2..8 (highlighting the recommended option with `REC`), and *Type in terminal* on Key 9.
@@ -23,6 +23,7 @@ AgentPad gives each concurrent coding agent session and sub-agent (Claude Code, 
 - [README.md](https://raw.githubusercontent.com/rickcrawford/agentpad/main/README.md): Overview, hardware modes, macOS & Windows setup, Dialpad mapping, MCP server, and CLI guide.
 - [AGENTS.md](https://raw.githubusercontent.com/rickcrawford/agentpad/main/AGENTS.md): Instructions for agents using AgentPad (MCP/CLI) and agents contributing to this repository.
 - [docs/AGENT_INSTRUCTIONS.md](https://raw.githubusercontent.com/rickcrawford/agentpad/main/docs/AGENT_INSTRUCTIONS.md): Copy-paste prompt block, CLI flags, and `~/.agentboard/` file formats.
+- [docs/MARKETPLACE.md](https://raw.githubusercontent.com/rickcrawford/agentpad/main/docs/MARKETPLACE.md): Logi Marketplace packaging and submission guide.
 - [hooks/agentpad-mcp.py](https://raw.githubusercontent.com/rickcrawford/agentpad/main/hooks/agentpad-mcp.py): Zero-dependency Python 3 stdio MCP server.
 - [hooks/agentpad](https://raw.githubusercontent.com/rickcrawford/agentpad/main/hooks/agentpad): POSIX CLI (`working`, `ask`, `confirm`, `mode`, `run`, `mcp`, `mcp-config`).
 - [hooks/agentpad.ps1](https://raw.githubusercontent.com/rickcrawford/agentpad/main/hooks/agentpad.ps1): Windows PowerShell CLI.

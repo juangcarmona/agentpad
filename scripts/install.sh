@@ -173,25 +173,80 @@ LPLUG=""
 if [ -f "$HERE/AgentPad.lplug4" ]; then LPLUG="$HERE/AgentPad.lplug4"
 elif [ -f "$HERE/dist/AgentPad.lplug4" ]; then LPLUG="$HERE/dist/AgentPad.lplug4"; fi
 
-if [ -n "$LPLUG" ] && [ "$HOOKS_ONLY" = false ]; then
+VISIBLE_BASE="$HOME"
+[ -d "$HOME/Downloads" ] && VISIBLE_BASE="$HOME/Downloads"
+VISIBLE_DIR="$VISIBLE_BASE/AgentPad"
+VISIBLE_LPLUG="$LPLUG"
+VISIBLE_KEYPAD="$HERE/profiles/AgentPad-Keypad.lp5"
+
+if [ "$HOOKS_ONLY" = false ] && { [ -n "$LPLUG" ] || [ -f "$HERE/profiles/AgentPad-Keypad.lp5" ]; }; then
+  if [ "$MODE" = install ]; then
+    say "Logi Options+ files (visible in Finder)"
+    mkdir -p "$VISIBLE_DIR"
+    if [ -n "$LPLUG" ]; then
+      cp -f "$LPLUG" "$VISIBLE_DIR/AgentPad.lplug4"
+      VISIBLE_LPLUG="$VISIBLE_DIR/AgentPad.lplug4"
+      say "  saved      $VISIBLE_LPLUG"
+    fi
+    for p in AgentPad-Keypad.lp5 AgentPad-Dialpad.lp5; do
+      if [ -f "$HERE/profiles/$p" ]; then
+        cp -f "$HERE/profiles/$p" "$VISIBLE_DIR/$p"
+        say "  saved      $VISIBLE_DIR/$p"
+      fi
+    done
+    [ -f "$VISIBLE_DIR/AgentPad-Keypad.lp5" ] && VISIBLE_KEYPAD="$VISIBLE_DIR/AgentPad-Keypad.lp5"
+    say ""
+  elif [ "$MODE" = dry ]; then
+    say "Logi Options+ files"
+    say "  would save AgentPad.lplug4 and .lp5 profiles to $VISIBLE_DIR/"
+    say ""
+  fi
+fi
+
+if [ -n "$VISIBLE_LPLUG" ] && [ "$HOOKS_ONLY" = false ] && [ "${AGENTPAD_SKIP_OPEN:-0}" != "1" ]; then
   if [ "$MODE" = install ] && [ "$(uname -s)" = Darwin ] && command -v open >/dev/null 2>&1; then
     say "Logi Options+ plugin"
-    open "$LPLUG" || say "  note: double-click $LPLUG to finish installing in Logi Options+"
-    say "  opened     $LPLUG"
+    # LogiPluginService drops .lplug4 install events if the Logi Options+ GUI window is not open yet.
+    OPTIONS_APP=""
+    if [ -d "/Applications/logioptionsplus.app" ]; then OPTIONS_APP="/Applications/logioptionsplus.app"
+    elif [ -d "$HOME/Applications/logioptionsplus.app" ]; then OPTIONS_APP="$HOME/Applications/logioptionsplus.app"; fi
+    if [ -d "/Applications/Utilities/LogiPluginService.app" ] && ! pgrep -x LogiPluginService >/dev/null 2>&1; then
+      open -g "/Applications/Utilities/LogiPluginService.app" >/dev/null 2>&1 || true
+      sleep 1
+    fi
+    if [ -n "$OPTIONS_APP" ]; then
+      if pgrep -x logioptionsplus >/dev/null 2>&1; then
+        open -a "$OPTIONS_APP" >/dev/null 2>&1 || true
+        sleep 1
+      else
+        say "  starting   Logi Options+ so it can confirm plugin installation..."
+        open -a "$OPTIONS_APP" >/dev/null 2>&1 || true
+        for _ in 1 2 3 4 5 6 7 8; do
+          pgrep -x logioptionsplus >/dev/null 2>&1 && break
+          sleep 0.5
+        done
+        sleep 3
+      fi
+    fi
+    open "$VISIBLE_LPLUG" || say "  note: double-click $VISIBLE_LPLUG in Finder to install in Logi Options+"
+    say "  opened     $VISIBLE_LPLUG"
+    say "  IMPORTANT: Click 'Install' / 'Continue' on the AgentPad prompt in Logi Options+ first."
+    say "             (Importing a profile before the plugin is installed shows 'Action not available'.)"
     say ""
   elif [ "$MODE" = dry ]; then
     say "Logi Options+ plugin"
-    say "  would open $LPLUG"
+    say "  would launch Logi Options+ and open $VISIBLE_DIR/AgentPad.lplug4"
     say ""
   fi
 fi
 
 case "$MODE" in
   install)
-    if [ -f "$HERE/profiles/AgentPad-Keypad.lp5" ] && [ "$HOOKS_ONLY" = false ]; then
-      say "Logi Options+ layout (pick either)"
+    if [ -f "$VISIBLE_KEYPAD" ] && [ "$HOOKS_ONLY" = false ]; then
+      say "Logi Options+ layout (after clicking Install on the plugin prompt)"
       say "  1-key setup:  drag 'AgentPad Workspace (all 9 keys)' onto any single key"
-      say "  Full profile: click '+' -> Import Profile and pick $HERE/profiles/AgentPad-Keypad.lp5"
+      say "  Full profile: click '+' -> Import Profile and pick:"
+      say "                $VISIBLE_KEYPAD"
       say ""
     fi
     say "Done. Restart running agent sessions so they pick up the hooks."

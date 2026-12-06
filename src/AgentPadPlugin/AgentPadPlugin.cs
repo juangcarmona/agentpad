@@ -29,6 +29,7 @@ namespace Loupedeck.AgentPadPlugin
             try
             {
                 Hub.Start();
+                PluginProvisioner.ExtractRuntimeOnStartup();
                 PluginLog.Info("AgentPad started; watching " + SlotStore.DefaultDir);
             }
             catch (Exception ex)

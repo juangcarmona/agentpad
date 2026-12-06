@@ -6,14 +6,20 @@ displayName: AgentPad
 description: Nine live keys for your coding agents and sub-agents (Claude Code, Codex, Antigravity, Gemini CLI). See who's working, who's done, and who needs you; press a key to jump to its terminal.
 
 pluginFileName: AgentPadPlugin.dll
-version: 0.1.0
+version: 0.1.1
 author: Rick Crawford
 copyright: Copyright © 2026 Rick Crawford
 homePageUrl: https://github.com/rickcrawford/agentpad
 supportPageUrl: https://github.com/rickcrawford/agentpad/issues
+moreContentUrl: https://github.com/rickcrawford/agentpad#readme
 
 pluginFolderWin: bin
 pluginFolderMac: bin
+
+icon16x16: Icon16x16.png
+icon32x32: Icon32x32.png
+icon48x48: Icon48x48.png
+icon256x256: Icon256x256.png
 
 supportedDevices:
     # MX Creative Keypad (9 LCD keys) and MX Creative Dialpad.

@@ -8,6 +8,7 @@ $ErrorActionPreference = 'Stop'
     }
 
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    $ProgressPreference = 'SilentlyContinue'
     $Repo = if ($env:AGENTPAD_REPO) { $env:AGENTPAD_REPO } else { 'rickcrawford/agentpad' }
     $BaseUrl = if ($env:AGENTPAD_RELEASE_URL) { $env:AGENTPAD_RELEASE_URL } else { "https://github.com/$Repo/releases/latest/download" }
     $HomeDir = if ($env:AGENTPAD_HOME_ROOT) { $env:AGENTPAD_HOME_ROOT } else { $HOME }

@@ -43,6 +43,18 @@
     <Compile Include="..\AgentPad.Core\**\*.cs" Exclude="..\AgentPad.Core\obj\**;..\AgentPad.Core\bin\**" Link="Core\%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 
+  <!-- Embedded hooks, CLI, MCP server, and .lp5 profiles for standalone Logi Marketplace installs. -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\hooks\agent-status" LogicalName="AgentPad.Embedded.agent-status" />
+    <EmbeddedResource Include="..\..\hooks\agentpad" LogicalName="AgentPad.Embedded.agentpad" />
+    <EmbeddedResource Include="..\..\hooks\agentpad-mcp.py" LogicalName="AgentPad.Embedded.agentpad-mcp.py" />
+    <EmbeddedResource Include="..\..\hooks\agent-status.ps1" LogicalName="AgentPad.Embedded.agent-status.ps1" />
+    <EmbeddedResource Include="..\..\hooks\agentpad.ps1" LogicalName="AgentPad.Embedded.agentpad.ps1" />
+    <EmbeddedResource Include="..\..\hooks\agentpad.cmd" LogicalName="AgentPad.Embedded.agentpad.cmd" />
+    <EmbeddedResource Include="..\..\profiles\AgentPad-Keypad.lp5" LogicalName="AgentPad.Embedded.AgentPad-Keypad.lp5" Condition="Exists('..\..\profiles\AgentPad-Keypad.lp5')" />
+    <EmbeddedResource Include="..\..\profiles\AgentPad-Dialpad.lp5" LogicalName="AgentPad.Embedded.AgentPad-Dialpad.lp5" Condition="Exists('..\..\profiles\AgentPad-Dialpad.lp5')" />
+  </ItemGroup>
+
   <ItemGroup Condition="'$(StubPluginApi)' != 'true' And '$(UseNuGetPluginApi)' != 'true'">
     <Reference Include="PluginApi">
       <HintPath>$(PluginApiDir)PluginApi.dll</HintPath>
@@ -51,7 +63,7 @@
   </ItemGroup>
 
   <ItemGroup Condition="'$(UseNuGetPluginApi)' == 'true'">
-    <PackageReference Include="LogiPluginApi" Version="6.4.*" PrivateAssets="all" ExcludeAssets="runtime" />
+    <PackageReference Include="LogiPluginApi" Version="6.4.*" PrivateAssets="all" ExcludeAssets="runtime;native" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(StubPluginApi)' == 'true'">
@@ -67,16 +79,16 @@
 
   <!-- Dev loop: point the Logi Plugin Service at this build and hot-reload it. -->
   <Target Name="PostBuild" AfterTargets="PostBuildEvent" Condition="'$(SkipPluginLink)' != 'true'">
-    <Exec Condition="$(OS) == 'Windows_NT'" Command="echo $(BaseOutputPath)$(Configuration)\ &gt; &quot;$(PluginDir)$(ProjectName).link&quot;" />
-    <Exec Condition="$(OS) != 'Windows_NT'" Command="mkdir -p $(PluginDir) &amp;&amp; echo $(BaseOutputPath)$(Configuration)/ &gt; $(PluginDir)$(ProjectName).link" />
-    <Message Text="Linked plugin: $(PluginDir)$(ProjectName).link" Importance="High" />
+    <Exec Condition="$(OS) == 'Windows_NT'" Command="echo $(BaseOutputPath)$(Configuration)\ &gt; &quot;$(PluginDir)$(PluginShortName).link&quot;" />
+    <Exec Condition="$(OS) != 'Windows_NT'" Command="mkdir -p $(PluginDir) &amp;&amp; echo $(BaseOutputPath)$(Configuration)/ &gt; $(PluginDir)$(PluginShortName).link" />
+    <Message Text="Linked plugin: $(PluginDir)$(PluginShortName).link" Importance="High" />
     <Exec Condition="$(OS) == 'Windows_NT'" Command="start loupedeck:plugin/$(PluginShortName)/reload" ContinueOnError="true" />
     <Exec Condition="$(OS) != 'Windows_NT'" Command="open loupedeck:plugin/$(PluginShortName)/reload" ContinueOnError="true" />
   </Target>
 
   <Target Name="PluginClean" AfterTargets="CoreClean" Condition="'$(SkipPluginLink)' != 'true'">
-    <Delete Condition="$(OS) == 'Windows_NT'" Files="$(PluginDir)$(ProjectName).link" />
-    <Exec Condition="$(OS) != 'Windows_NT'" Command="rm -f $(PluginDir)$(ProjectName).link" />
+    <Delete Condition="$(OS) == 'Windows_NT'" Files="$(PluginDir)$(PluginShortName).link;$(PluginDir)$(ProjectName).link" />
+    <Exec Condition="$(OS) != 'Windows_NT'" Command="rm -f $(PluginDir)$(PluginShortName).link $(PluginDir)$(ProjectName).link" />
     <RemoveDir Directories="$(PackageOutDir)" />
   </Target>
 

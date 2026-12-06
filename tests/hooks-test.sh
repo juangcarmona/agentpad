@@ -144,6 +144,16 @@ printf '%s' '{"hook_event_name":"PreToolUse","session_id":"q2","cwd":"/x/$(touch
 [ ! -e /tmp/agentpad-pwned ] && { pass=$((pass+1)); echo "  ok   shell metacharacters in payload are inert"; } || { fail=$((fail+1)); echo "  FAIL command injection"; rm -f /tmp/agentpad-pwned; }
 [ "$(stat -c %a "$SLOTS/q1.json" 2>/dev/null || stat -f %Lp "$SLOTS/q1.json")" = "600" ] && { pass=$((pass+1)); echo "  ok   slot files are owner-only"; } || { fail=$((fail+1)); echo "  FAIL permissions"; }
 
+echo "Installer"
+mkdir -p "$HOME/Downloads" "$HOME/.claude"
+printf '{"theme":"dark"}\n' > "$HOME/.claude/settings.json"
+AGENTPAD_SKIP_OPEN=1 bash "$HERE/scripts/install.sh" --with-mcp >/dev/null
+[ -f "$HOME/Downloads/AgentPad/AgentPad-Keypad.lp5" ] && [ -f "$HOME/Downloads/AgentPad/AgentPad-Dialpad.lp5" ] \
+  && jq -e '.theme=="dark" and (.hooks.SessionStart|length)>=1' "$HOME/.claude/settings.json" >/dev/null \
+  && jq -e '.mcpServers.agentpad.args==["mcp"]' "$HOME/.claude.json" >/dev/null \
+  && { pass=$((pass+1)); echo "  ok   install.sh exports Downloads/AgentPad/*.lp5 and merges hooks + MCP"; } \
+  || { fail=$((fail+1)); echo "  FAIL install.sh"; }
+
 echo
 echo "$pass passed, $fail failed"
 rm -rf "$HOME"

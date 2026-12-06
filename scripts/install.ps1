@@ -44,7 +44,8 @@ function ConvertTo-Hashtable($InputObject) {
 
 function Read-JsonHashtable([string]$File) {
     if ((Test-Path $File) -and (Get-Item $File).Length -gt 0) {
-        $parsed = Get-Content -Raw $File | ConvertFrom-Json
+        $raw = [System.IO.File]::ReadAllText($File, [System.Text.Encoding]::UTF8)
+        $parsed = $raw | ConvertFrom-Json
         $ht = ConvertTo-Hashtable $parsed
         if ($ht -is [hashtable]) { return $ht }
     }
@@ -52,7 +53,7 @@ function Read-JsonHashtable([string]$File) {
 }
 
 function Write-Config([string]$File, [string]$NewContent) {
-    $Old = if (Test-Path $File) { Get-Content -Raw $File } else { '' }
+    $Old = if (Test-Path $File) { [System.IO.File]::ReadAllText($File, [System.Text.Encoding]::UTF8) } else { '' }
     if ($Old -eq $NewContent) { Write-Host "  unchanged  $File"; return }
     if ($DryRun) { Write-Host "  would update $File"; return }
     $Parent = Split-Path -Parent $File
@@ -183,19 +184,68 @@ if ($WithMcp -or $Uninstall) {
 
 $Lplug = Join-Path $Here 'AgentPad.lplug4'
 if (-not (Test-Path $Lplug)) { $Lplug = Join-Path $Here 'dist\AgentPad.lplug4' }
-if ((Test-Path $Lplug) -and -not $HooksOnly -and -not $Uninstall) {
+$DownloadsDir = Join-Path $HomeDir 'Downloads'
+$VisibleBase = if (Test-Path $DownloadsDir) { $DownloadsDir } else { $HomeDir }
+$VisibleDir = Join-Path $VisibleBase 'AgentPad'
+$VisibleLplug = $Lplug
+$KeypadProfile = Join-Path $Here 'profiles\AgentPad-Keypad.lp5'
+
+if (-not $HooksOnly -and -not $Uninstall -and ((Test-Path $Lplug) -or (Test-Path $KeypadProfile))) {
     Write-Host ''
-    Write-Host 'Logi Options+ plugin'
-    if ($DryRun) { Write-Host "  would open $Lplug" }
-    else { Start-Process $Lplug; Write-Host "  opened     $Lplug" }
+    if ($DryRun) {
+        Write-Host 'Logi Options+ files'
+        Write-Host "  would save AgentPad.lplug4 and .lp5 profiles to $VisibleDir"
+    } else {
+        Write-Host 'Logi Options+ files (visible in Explorer)'
+        New-Item -ItemType Directory -Force -Path $VisibleDir | Out-Null
+        if (Test-Path $Lplug) {
+            $VisibleLplug = Join-Path $VisibleDir 'AgentPad.lplug4'
+            Copy-Item -Force $Lplug $VisibleLplug
+            Write-Host "  saved      $VisibleLplug"
+        }
+        foreach ($p in @('AgentPad-Keypad.lp5', 'AgentPad-Dialpad.lp5')) {
+            $src = Join-Path (Join-Path $Here 'profiles') $p
+            if (Test-Path $src) {
+                $dst = Join-Path $VisibleDir $p
+                Copy-Item -Force $src $dst
+                Write-Host "  saved      $dst"
+            }
+        }
+        if (Test-Path (Join-Path $VisibleDir 'AgentPad-Keypad.lp5')) {
+            $KeypadProfile = Join-Path $VisibleDir 'AgentPad-Keypad.lp5'
+        }
+    }
 }
 
-$KeypadProfile = Join-Path $Here 'profiles\AgentPad-Keypad.lp5'
+if ((Test-Path $VisibleLplug) -and -not $HooksOnly -and -not $Uninstall -and ($env:AGENTPAD_SKIP_OPEN -ne '1')) {
+    Write-Host ''
+    Write-Host 'Logi Options+ plugin'
+    if ($DryRun) {
+        Write-Host "  would launch Logi Options+ and open $VisibleLplug"
+    } else {
+        # LogiPluginService drops .lplug4 install events if the Logi Options+ GUI window is not open yet.
+        $OptionsProc = Get-Process -Name 'logioptionsplus' -ErrorAction SilentlyContinue
+        if (-not $OptionsProc) {
+            $OptionsExe = Join-Path $env:ProgramFiles 'LogiOptionsPlus\logioptionsplus.exe'
+            if (Test-Path $OptionsExe) {
+                Write-Host '  starting   Logi Options+ so it can confirm plugin installation...'
+                Start-Process $OptionsExe
+                Start-Sleep -Seconds 4
+            }
+        }
+        Start-Process $VisibleLplug
+        Write-Host "  opened     $VisibleLplug"
+        Write-Host "  IMPORTANT: Click 'Install' / 'Continue' on the AgentPad prompt in Logi Options+ first."
+        Write-Host "             (Importing a profile before the plugin is installed shows 'Action not available'.)"
+    }
+}
+
 if ((Test-Path $KeypadProfile) -and -not $HooksOnly -and -not $Uninstall -and -not $DryRun) {
     Write-Host ''
-    Write-Host 'Logi Options+ layout (pick either)'
+    Write-Host 'Logi Options+ layout (after clicking Install on the plugin prompt)'
     Write-Host "  1-key setup:  drag 'AgentPad Workspace (all 9 keys)' onto any single key"
-    Write-Host "  Full profile: click '+' -> Import Profile and pick $KeypadProfile"
+    Write-Host '  Full profile: click ''+'' -> Import Profile and pick:'
+    Write-Host "                $KeypadProfile"
 }
 
 Write-Host ''
