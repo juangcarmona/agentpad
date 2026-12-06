@@ -69,6 +69,15 @@ Expand-Archive agentpad-windows.zip -DestinationPath .
 powershell -ExecutionPolicy Bypass -File .\agentpad-*\scripts\install.ps1 -WithMcp
 ```
 
+**Or paste this prompt into Claude Code, Codex, Antigravity, Cursor, or Gemini CLI:**
+
+```text
+Install AgentPad (https://github.com/rickcrawford/agentpad) on this machine:
+1. Check my OS, inspect https://raw.githubusercontent.com/rickcrawford/agentpad/main/install.sh (macOS) or https://raw.githubusercontent.com/rickcrawford/agentpad/main/install.ps1 (Windows), and run it so it verifies SHA256SUMS from the latest release, backs up configs, wires hooks + MCP, and opens AgentPad.lplug4 in Logi Options+.
+2. Add ~/.agentboard/bin to my PATH if missing and verify `agentpad mode` works.
+3. Give me the local path to AgentPad-Keypad.lp5 and tell me how to drag "AgentPad Workspace (all 9 keys)" onto a single key or import the profile in Logi Options+.
+```
+
 ### Step 2: Add it to Logi Options+
 
 You don't have to drag nine actions onto nine keys one by one. Pick whichever fits how you use your pad:
