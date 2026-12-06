@@ -5,7 +5,7 @@ $ErrorActionPreference = 'SilentlyContinue'
 try {
     $tool = if ($args.Count -ge 1 -and $args[0]) { [string]$args[0] } else { 'unknown' }
     $eventArg = if ($args.Count -ge 2 -and $args[1]) { [string]$args[1] } else { '' }
-    $root = Join-Path $HOME '.agentboard'
+    $root = if ($env:AGENTPAD_HOME) { $env:AGENTPAD_HOME } else { Join-Path $HOME '.agentboard' }
     $dir = Join-Path $root 'slots'
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
 
@@ -138,7 +138,7 @@ try {
             pid        = if ($env:AGENTPAD_CLI -eq '1') { $agentPid } elseif ($agentPid -gt 0) { $agentPid } elseif ($prev -and $prev.pid) { [int]$prev.pid } else { 0 }
             ts         = $now
             since      = if ($state -eq $prevState -and $prev.since) { [int64]$prev.since } else { $now }
-            beats      = $beats
+            beats      = [int64[]]@($beats)
         }
         if ($null -ne $in.progress -and ([string]$in.progress) -match '^\d+$') {
             $outObj['progress'] = [Math]::Clamp([int]$in.progress, 0, 100)

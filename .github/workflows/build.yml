@@ -38,17 +38,17 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $env:HOME = Join-Path $env:RUNNER_TEMP "agentpad-win-test"
-          New-Item -ItemType Directory -Force -Path $env:HOME | Out-Null
-          & ./hooks/agentpad.ps1 working "compiling" --tool claude --id win1 --name myapp
-          $slot = Get-Content -Raw (Join-Path $env:HOME ".agentboard/slots/win1.json") | ConvertFrom-Json
-          if ($slot.state -ne "running" -or $slot.project -ne "myapp") { throw "Unexpected slot: $($slot | ConvertTo-Json)" }
+          $env:AGENTPAD_HOME = Join-Path $env:RUNNER_TEMP "agentpad-win-test"
+          New-Item -ItemType Directory -Force -Path $env:AGENTPAD_HOME | Out-Null
+          & ./hooks/agentpad.ps1 working "compiling" --progress 50 --tool claude --id win1 --name myapp
+          $slot = Get-Content -Raw (Join-Path $env:AGENTPAD_HOME "slots/win1.json") | ConvertFrom-Json
+          if ($slot.state -ne "running" -or $slot.project -ne "myapp" -or $slot.progress -ne 50) { throw "Unexpected slot: $($slot | ConvertTo-Json)" }
           & ./hooks/agentpad.ps1 wait "Approve deploy?" --tool claude --id win1
-          $slot = Get-Content -Raw (Join-Path $env:HOME ".agentboard/slots/win1.json") | ConvertFrom-Json
+          $slot = Get-Content -Raw (Join-Path $env:AGENTPAD_HOME "slots/win1.json") | ConvertFrom-Json
           if ($slot.state -ne "needs_you") { throw "Expected needs_you: $($slot.state)" }
           & ./hooks/agentpad.ps1 done "Shipped" --tool claude --id win1
           & ./hooks/agentpad.ps1 clear
-          if (Test-Path (Join-Path $env:HOME ".agentboard/slots/win1.json")) { throw "Expected clear to remove done slot" }
+          if (Test-Path (Join-Path $env:AGENTPAD_HOME "slots/win1.json")) { throw "Expected clear to remove done slot" }
 
       - name: Compile check against stub API
         run: dotnet build -c Release -p:StubPluginApi=true src/AgentPadPlugin/AgentPadPlugin.csproj
