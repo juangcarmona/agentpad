@@ -12,7 +12,7 @@ HERE="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$HERE"
 
 RAW_VERSION="${1:-${GITHUB_REF_NAME:-}}"
-if [ -n "$RAW_VERSION" ]; then
+if [[ "$RAW_VERSION" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+ ]]; then
   VERSION="${RAW_VERSION#v}"
 else
   VERSION="$(awk '/^version:/ { print $2; exit }' src/AgentPadPlugin/package/metadata/LoupedeckPackage.yaml)"

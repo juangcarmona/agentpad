@@ -349,14 +349,40 @@ namespace AgentPad.Tests
             c.Clear(new Rgba(10, 20, 30));
             var png = c.ToPng();
             Assert(png[0] == 0x89 && png[1] == (Byte)'P' && png[2] == (Byte)'N' && png[3] == (Byte)'G', "signature");
-            var path = Path.Combine(Path.GetTempPath(), "agentpad-test.png");
-            File.WriteAllBytes(path, png);
-            var psi = new System.Diagnostics.ProcessStartInfo("python3", $"-I -c \"import struct,zlib; d=open('{path}','rb').read(); assert d[:8]==b'\\x89PNG\\r\\n\\x1a\\n'; _,_,w,h,bd,ct=struct.unpack('>4s4sIIBB',d[8:26]); idat=b''; o=8\nwhile o<len(d):\n l,=struct.unpack('>I',d[o:o+4]); t=d[o+4:o+8]; idat+=d[o+8:o+8+l] if t==b'IDAT' else b''; o+=12+l\nraw=zlib.decompress(idat); print(f'({{w}}, {{h}}) RGBA ({{raw[1]}}, {{raw[2]}}, {{raw[3]}}, {{raw[4]}})')\"")
-            { RedirectStandardOutput = true, UseShellExecute = false };
-            using var p = System.Diagnostics.Process.Start(psi);
-            var output = p.StandardOutput.ReadToEnd().Trim();
-            p.WaitForExit();
-            Assert(output == "(4, 3) RGBA (10, 20, 30, 255)", "decoded as: " + output);
+
+            static UInt32 ReadU32(Byte[] b, Int32 o) => ((UInt32)b[o] << 24) | ((UInt32)b[o + 1] << 16) | ((UInt32)b[o + 2] << 8) | b[o + 3];
+            var w = ReadU32(png, 16);
+            var h = ReadU32(png, 20);
+            Assert(w == 4 && h == 3 && png[24] == 8 && png[25] == 6, $"IHDR {w}x{h} bd={png[24]} ct={png[25]}");
+
+            using var idat = new MemoryStream();
+            var pos = 8;
+            var sawIend = false;
+            while (pos < png.Length)
+            {
+                var len = (Int32)ReadU32(png, pos);
+                var kind = System.Text.Encoding.ASCII.GetString(png, pos + 4, 4);
+                if (kind == "IDAT")
+                {
+                    idat.Write(png, pos + 8, len);
+                }
+                else if (kind == "IEND")
+                {
+                    sawIend = true;
+                }
+
+                pos += 12 + len;
+            }
+
+            Assert(sawIend && pos == png.Length, "chunks aligned to IEND");
+            idat.Position = 0;
+            using var zs = new System.IO.Compression.ZLibStream(idat, System.IO.Compression.CompressionMode.Decompress);
+            using var rawStream = new MemoryStream();
+            zs.CopyTo(rawStream);
+            var raw = rawStream.ToArray();
+            Assert(raw.Length == 3 * ((4 * 4) + 1), "scanline byte count: " + raw.Length);
+            Assert(raw[0] == 0 && raw[1] == 10 && raw[2] == 20 && raw[3] == 30 && raw[4] == 255,
+                $"pixel(0,0)=({raw[1]},{raw[2]},{raw[3]},{raw[4]})");
         }
 
         private static void AnimatedFlagMatchesState()
@@ -421,7 +447,7 @@ namespace AgentPad.Tests
         private static void EmptyBoardShowsLaunchpadAndExitsOnAgent()
         {
             var b = new Board();
-            var launchers = Launchpad.Resolve(null, _ => true);
+            var launchers = Launchpad.Resolve(null, _ => true, isWindows: false);
             b.Update(Array.Empty<AgentRecord>(), 1000, launchers);
             Assert(b.Tiles.All(t => t.Kind == TileKind.Launcher), "all 9 keys are launchers when empty");
             var ids = b.Tiles.Select(t => t.Launcher.Id).ToArray();
@@ -438,7 +464,7 @@ namespace AgentPad.Tests
 
         private static void LaunchpadAutoDetectsAppsAndQuotesSafely()
         {
-            var ghosttyList = Launchpad.Resolve(null, app => app == "Ghostty");
+            var ghosttyList = Launchpad.Resolve(null, app => app == "Ghostty", isWindows: false);
             Assert(ghosttyList[7].Id == "ghostty", "slot 8 picks Ghostty when iTerm2 isn't installed: " + ghosttyList[7].Id);
 
             var custom = Launchpad.Resolve(new[] { "claude", "copilot", "my-agent" }, _ => false);
