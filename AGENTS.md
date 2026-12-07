@@ -50,6 +50,7 @@ agentpad done "migration complete, tests green" --tool cursor
 2. **Zero command/script injection:** Never interpolate untrusted strings into AppleScript, shell, or PowerShell code; pass via `ArgumentList` / `argv` or strict literal quoting.
 3. **Zero idle USB chatter:** `AgentHub.Refresh()` only emits `KeyChanged` when a tile's display signature changes.
 4. **Keep `AgentPad.Core` & `agentpad-mcp.py` dependency-free:** No third-party NuGet or PyPI runtime dependencies.
+5. **PR-only workflow with `RELEASE_NOTES.md`:** Never push commits directly to `main`. Every change must be made on a feature branch, update `RELEASE_NOTES.md` (and bump `version:` in `src/AgentPadPlugin/package/metadata/LoupedeckPackage.yaml` when preparing a release), pass all tests, and be opened as a pull request (`gh pr create`) for review.
 
 ### Build & Verification Commands
 
