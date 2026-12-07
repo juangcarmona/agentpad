@@ -26,7 +26,7 @@ Hooks wire up Claude Code, Codex CLI, Antigravity CLI (`agy`), and Gemini CLI au
 
 Agents keep their key once assigned, so the board doesn't reshuffle under your finger. If you pass 9 agents and a hidden one needs your input, it swaps in for the least urgent visible key.
 
-George likes it when the laptop gets warm running agents: while jobs are running and nothing needs your input, he randomly pops up across all nine keys to bat a bouncing ball of yarn, and whenever a running job finishes he bounds across the rows with his Scottish Fold friend Willow. When your Mac or PC sits idle for two minutes (`idleShows` on page 2 or in `config.json`), they also visit the pad on their own and snap right back to your keys the instant you touch the mouse or keyboard. Shows never start or stay up when an agent needs your input.
+George likes it when the laptop gets warm running agents: while jobs are running and nothing needs your input, he randomly pops up across all nine keys to bat a bouncing ball of yarn, and whenever a running job finishes he bounds across all three buttons in that job's row with his Scottish Fold friend Willow (for example, across the middle row if the middle button finishes). When your Mac or PC sits idle for two minutes (`idleShows` on page 2 or in `config.json`), they also visit the pad on their own and snap right back to your keys the instant you touch the mouse or keyboard. Shows never start or stay up when an agent needs your input.
 
 ### Page 2: Controls and steering
 

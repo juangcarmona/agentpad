@@ -292,18 +292,21 @@ namespace AgentPad.Core
                         this.Settings.IdleSeconds);
                 }
 
-                var showActive = activeQ == null && this._choreographer.Current?.IsActive(now) == true;
+                var activeShow = activeQ == null && this._choreographer.Current?.IsActive(now) == true
+                    ? this._choreographer.Current
+                    : null;
                 for (var i = 0; i < Board.Keys; i++)
                 {
                     var tile = this._board.Tiles[i];
-                    var sig = SignatureOf(tile, now, showActive);
+                    var keyShowActive = activeShow != null && activeShow.AffectsKey(i);
+                    var sig = SignatureOf(tile, now, keyShowActive);
                     if (!String.Equals(sig, this._signatures[i], StringComparison.Ordinal))
                     {
                         this._signatures[i] = sig;
                         dirty[i] = true;
                     }
 
-                    if (!showActive && !IsTileAnimated(tile, now))
+                    if (!keyShowActive && !IsTileAnimated(tile, now))
                     {
                         this._animated[i] = false;
                     }
@@ -434,18 +437,17 @@ namespace AgentPad.Core
 
             try
             {
-                Boolean showOn;
+                Show activeShow = null;
                 var cancelledIdle = false;
                 lock (this._gate)
                 {
                     if (this._choreographer.IsIdleShowActive && this._choreographer.CancelIfUserActive(this._idleSeconds()))
                     {
                         cancelledIdle = true;
-                        showOn = false;
                     }
-                    else
+                    else if (this._activeQuestionId == null && this._choreographer.Current?.IsActive(this._clock()) == true)
                     {
-                        showOn = this._activeQuestionId == null && this._choreographer.Current?.IsActive(this._clock()) == true;
+                        activeShow = this._choreographer.Current;
                     }
                 }
 
@@ -457,7 +459,7 @@ namespace AgentPad.Core
 
                 for (var i = 0; i < Board.Keys; i++)
                 {
-                    if (showOn || this._animated[i])
+                    if ((activeShow != null && activeShow.AffectsKey(i)) || this._animated[i])
                     {
                         this.KeyChanged?.Invoke(i);
                     }

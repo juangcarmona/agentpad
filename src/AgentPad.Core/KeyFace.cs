@@ -211,7 +211,7 @@ namespace AgentPad.Core
         public static KeyFrame Render(Tile tile, Int32 width, Int32 height, Double nowSeconds, Show show = null, Int32 keyIndex = -1)
         {
             var frame = RenderBase(tile, width, height, nowSeconds);
-            if (show == null || !show.IsActive(nowSeconds))
+            if (show == null || !show.IsActive(nowSeconds) || !show.AffectsKey(keyIndex))
             {
                 return frame;
             }

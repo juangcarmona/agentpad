@@ -12,15 +12,44 @@ namespace AgentPad.Core
         Confetti,
     }
 
-    public sealed record Show(ShowKind Kind, Double Start, Double Duration, Int32 Seed)
+    public sealed record Show(ShowKind Kind, Double Start, Double Duration, Int32 Seed, Int32[] Rows = null)
     {
         public Boolean IsActive(Double now) => now >= this.Start && now < this.Start + this.Duration;
+
+        /// <summary>
+        /// True when this show draws on <paramref name="keyIndex"/> (0..8). A job-finish <see cref="ShowKind.CatParade"/>
+        /// runs only across the row(s) of buttons where the job finished; manual/idle parades and other shows span all 9 keys.
+        /// </summary>
+        public Boolean AffectsKey(Int32 keyIndex)
+        {
+            if (keyIndex < 0 || keyIndex > 8)
+            {
+                return false;
+            }
+
+            if (this.Kind == ShowKind.CatParade && this.Rows != null && this.Rows.Length > 0)
+            {
+                var row = keyIndex / 3;
+                for (var i = 0; i < this.Rows.Length; i++)
+                {
+                    if (this.Rows[i] == row)
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+
+            return true;
+        }
     }
 
     /// <summary>
-    /// Decides when to play a show across all 9 keys without requiring any manual button press:
+    /// Decides when to play a show across the keypad without requiring any manual button press:
     ///  • While any job is running (and nobody is waiting): Giant George randomly visits across all 9 keys.
-    ///  • Whenever a running job finishes into Done (and nobody is waiting): George &amp; Willow bound across the rows.
+    ///  • Whenever a running job finishes into Done (and nobody is waiting): George &amp; Willow bound across the
+    ///    exact row(s) of buttons where the job finished (e.g. middle button -&gt; all 3 middle-row buttons).
     ///  • When the computer is idle (if <c>idleShows</c> is enabled and nobody is waiting): George &amp; Willow visit
     ///    periodically and snap right back the instant you touch your keyboard or mouse.
     /// Never starts or continues a show while an agent needs your input.
@@ -52,10 +81,10 @@ namespace AgentPad.Core
 
         public Boolean IsIdleShowActive => this.Current != null && this._currentIsIdleShow;
 
-        public static Double DurationOf(ShowKind k) => k switch
+        public static Double DurationOf(ShowKind k, Int32 rowCount = 3) => k switch
         {
             ShowKind.GiantCat => 7.2,
-            ShowKind.CatParade => 6.6,
+            ShowKind.CatParade => Math.Max(1, rowCount) * ShowRenderer.ParadeRowSeconds,
             ShowKind.ShootingStar => 2.8,
             _ => 4.2,
         };
@@ -73,15 +102,47 @@ namespace AgentPad.Core
                 this._currentIsIdleShow = false;
             }
 
-            var agents = tiles.Where(t => t.Kind == TileKind.Agent).Select(t => t.Agent)
-                .Concat(tiles.Where(t => t.Kind == TileKind.Overflow).SelectMany(t => t.Hidden))
-                .Where(a => a != null)
-                .ToList();
+            var agents = new List<AgentRecord>();
+            var finishedRowSet = new SortedSet<Int32>();
+            for (var i = 0; i < tiles.Count; i++)
+            {
+                var tile = tiles[i];
+                if (tile.Kind == TileKind.Agent && tile.Agent != null)
+                {
+                    agents.Add(tile.Agent);
+                    if (this._primed
+                        && tile.Agent.State == AgentState.Done
+                        && !String.IsNullOrEmpty(tile.Agent.Key)
+                        && this._prevRunningKeys.Contains(tile.Agent.Key)
+                        && i >= 0 && i <= 8)
+                    {
+                        finishedRowSet.Add(i / 3);
+                    }
+                }
+                else if (tile.Kind == TileKind.Overflow && tile.Hidden != null)
+                {
+                    foreach (var hidden in tile.Hidden)
+                    {
+                        if (hidden == null)
+                        {
+                            continue;
+                        }
+
+                        agents.Add(hidden);
+                        if (this._primed
+                            && hidden.State == AgentState.Done
+                            && !String.IsNullOrEmpty(hidden.Key)
+                            && this._prevRunningKeys.Contains(hidden.Key)
+                            && i >= 0 && i <= 8)
+                        {
+                            finishedRowSet.Add(i / 3);
+                        }
+                    }
+                }
+            }
 
             var anyWaiting = agents.Any(a => a.State == AgentState.NeedsYou);
             var runningAgents = agents.Where(a => a.State == AgentState.Running).ToList();
-            var justFinished = this._primed
-                && agents.Any(a => a.State == AgentState.Done && this._prevRunningKeys.Contains(a.Key));
 
             this._prevRunningKeys.Clear();
             foreach (var r in runningAgents)
@@ -112,12 +173,49 @@ namespace AgentPad.Core
                 this._nextIdleShowAt = 0;
             }
 
-            // 1. Small cats (George & Willow parade) run across the keys whenever a running job finishes!
-            if (justFinished)
+            // 1. Small cats (George & Willow parade) run across the row(s) of buttons where a job just finished!
+            if (finishedRowSet.Count > 0)
             {
-                if (this.Current?.Kind != ShowKind.CatParade || !this.Current.IsActive(now))
+                var finishedRows = finishedRowSet.ToArray();
+                if (this.Current != null
+                    && this.Current.Kind == ShowKind.CatParade
+                    && this.Current.IsActive(now)
+                    && !this._currentIsIdleShow)
                 {
-                    this.Play(ShowKind.CatParade, now, isIdleShow: false);
+                    var existing = this.Current.Rows != null && this.Current.Rows.Length > 0
+                        ? this.Current.Rows
+                        : ShowRenderer.DefaultParadeRows;
+                    var currentStage = Math.Max(0, (Int32)((now - this.Current.Start) / ShowRenderer.ParadeRowSeconds));
+                    var merged = existing.ToList();
+                    foreach (var r in finishedRows)
+                    {
+                        var alreadyUpcoming = false;
+                        for (var sIdx = currentStage; sIdx < merged.Count; sIdx++)
+                        {
+                            if (merged[sIdx] == r)
+                            {
+                                alreadyUpcoming = true;
+                                break;
+                            }
+                        }
+
+                        if (!alreadyUpcoming)
+                        {
+                            merged.Add(r);
+                        }
+                    }
+
+                    var rowsArr = merged.ToArray();
+                    this.Current = new Show(
+                        ShowKind.CatParade,
+                        this.Current.Start,
+                        DurationOf(ShowKind.CatParade, rowsArr.Length),
+                        this.Current.Seed,
+                        rowsArr);
+                }
+                else
+                {
+                    this.Play(ShowKind.CatParade, now, isIdleShow: false, rows: finishedRows);
                 }
 
                 if (runningAgents.Count > 0)
@@ -184,10 +282,11 @@ namespace AgentPad.Core
         }
 
         /// <summary>Starts a show now (also used by the test/preview action).</summary>
-        public void Play(ShowKind kind, Double now, Boolean isIdleShow = false)
+        public void Play(ShowKind kind, Double now, Boolean isIdleShow = false, Int32[] rows = null)
         {
             this._currentIsIdleShow = isIdleShow;
-            this.Current = new Show(kind, now, DurationOf(kind), this._rng.Next(1, Int32.MaxValue));
+            var rowCount = rows != null && rows.Length > 0 ? rows.Length : 3;
+            this.Current = new Show(kind, now, DurationOf(kind, rowCount), this._rng.Next(1, Int32.MaxValue), rows);
         }
 
         private Double Between(Double min, Double max) =>
@@ -206,10 +305,12 @@ namespace AgentPad.Core
         public const Double Gap = 29;
         public const Double Pitch = Key + Gap;
         public const Double GridSize = (3 * Key) + (2 * Gap);
+        public const Double ParadeRowSeconds = 2.2;
+        public static readonly Int32[] DefaultParadeRows = { 0, 1, 2 };
 
         public static void Draw(Canvas c, Show show, Int32 keyIndex, Double now)
         {
-            if (show == null || !show.IsActive(now) || keyIndex < 0 || keyIndex > 8)
+            if (show == null || !show.IsActive(now) || !show.AffectsKey(keyIndex))
             {
                 return;
             }
@@ -225,7 +326,7 @@ namespace AgentPad.Core
                     Whimsy.GiantCatPad(c, s, ox, oy, t, show.Duration);
                     break;
                 case ShowKind.CatParade:
-                    CatParade(c, s, ox, oy, t, now);
+                    CatParade(c, s, ox, oy, t, now, show.Rows);
                     break;
                 case ShowKind.ShootingStar:
                     ShootingStar(c, s, ox, oy, t, show.Duration);
@@ -236,18 +337,19 @@ namespace AgentPad.Core
             }
         }
 
-        // George (Scottish Straight) and his friend Willow (Scottish Fold) chase a rolling ball of yarn across all three rows.
-        private static void CatParade(Canvas c, Double s, Double ox, Double oy, Double t, Double now)
+        // George (Scottish Straight) and his friend Willow (Scottish Fold) chase a rolling ball of yarn across the target row(s).
+        private static void CatParade(Canvas c, Double s, Double ox, Double oy, Double t, Double now, Int32[] rows)
         {
-            const Double RowTime = 2.2;
-            var row = (Int32)(t / RowTime);
-            if (row > 2)
+            var activeRows = rows != null && rows.Length > 0 ? rows : DefaultParadeRows;
+            var stage = (Int32)(t / ParadeRowSeconds);
+            if (stage < 0 || stage >= activeRows.Length)
             {
                 return;
             }
 
-            var p = (t - (row * RowTime)) / RowTime;
-            var dir = row % 2 == 0 ? 1.0 : -1.0;
+            var row = activeRows[stage];
+            var p = (t - (stage * ParadeRowSeconds)) / ParadeRowSeconds;
+            var dir = stage % 2 == 0 ? 1.0 : -1.0;
             var span = GridSize + 210;
             var georgeX = dir > 0 ? -85 + (p * span) : GridSize + 85 - (p * span);
             var y = (row * Pitch) + 86;

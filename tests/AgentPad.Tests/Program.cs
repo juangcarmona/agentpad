@@ -252,22 +252,45 @@ namespace AgentPad.Tests
         {
             var ch = new Choreographer(1);
             var b = new Board();
-            b.Update(new[] { A("a", AgentState.Running), A("b", AgentState.Running) }, 1000);
+            // Fill 8 keys so key index 4 (5th button, middle of the middle row!) holds agent "e".
+            var initial = Enumerable.Range(0, 8)
+                .Select(i => A(((Char)('a' + i)).ToString(), AgentState.Running))
+                .ToArray();
+            b.Update(initial, 1000);
             ch.Update(b.Tiles, 1000);
             Assert(ch.Current == null, "no immediate show on start");
 
-            // Even a single job finishing while another keeps running triggers George & Willow's parade!
-            b.Update(new[] { A("a", AgentState.Done), A("b", AgentState.Running) }, 1001);
+            // Agent "e" on key index 4 (middle button -> row 1) finishes while others keep running:
+            // George & Willow run ONLY across the middle row buttons (keys 3, 4, 5)!
+            initial[4] = A("e", AgentState.Done);
+            b.Update(initial, 1001);
             ch.Update(b.Tiles, 1001);
-            Assert(ch.Current?.Kind == ShowKind.CatParade, "parade when a job finishes: " + ch.Current?.Kind);
+            Assert(ch.Current?.Kind == ShowKind.CatParade, "parade when middle job finishes: " + ch.Current?.Kind);
+            Assert(ch.Current.Rows != null && ch.Current.Rows.SequenceEqual(new[] { 1 }),
+                "middle button finish targets row 1: " + String.Join(",", ch.Current.Rows ?? Array.Empty<Int32>()));
+            Assert(Math.Abs(ch.Current.Duration - ShowRenderer.ParadeRowSeconds) < 0.01, "1-row duration: " + ch.Current.Duration);
+
+            for (var k = 0; k < 9; k++)
+            {
+                var frame = KeyFace.Render(b.Tiles[k], 116, 116, 1001.9, ch.Current, k);
+                var inMiddleRow = k >= 3 && k <= 5;
+                Assert(ch.Current.AffectsKey(k) == inMiddleRow, $"AffectsKey({k})");
+                Assert((frame.OverlayPng != null) == inMiddleRow, $"OverlayPng on key {k}");
+            }
+
+            // Mid-parade, agent "h" on key index 7 (bottom row -> row 2) also finishes: row 2 queues right behind row 1!
+            initial[7] = A("h", AgentState.Done);
+            b.Update(initial, 1002);
+            ch.Update(b.Tiles, 1002);
+            Assert(ch.Current.Rows.SequenceEqual(new[] { 1, 2 }), "appended bottom row: " + String.Join(",", ch.Current.Rows));
+            Assert(Math.Abs(ch.Current.Duration - (2 * ShowRenderer.ParadeRowSeconds)) < 0.01, "2-row duration");
 
             ch.Update(b.Tiles, 1001 + 10);
             Assert(ch.Current == null, "show ends");
 
-            // Finishing the remaining job also triggers the parade.
-            b.Update(new[] { A("a", AgentState.Done), A("b", AgentState.Done) }, 1012);
-            ch.Update(b.Tiles, 1012);
-            Assert(ch.Current?.Kind == ShowKind.CatParade, "parade when last job finishes");
+            // Manual preview Play() with no row filter still runs across all 3 rows.
+            ch.Play(ShowKind.CatParade, 1020);
+            Assert(ch.Current.Rows == null && ch.Current.AffectsKey(0) && ch.Current.AffectsKey(4) && ch.Current.AffectsKey(8), "full-pad preview");
         }
 
         private static void GiantCatRandomlyAppearsWhenJobsRunning()
