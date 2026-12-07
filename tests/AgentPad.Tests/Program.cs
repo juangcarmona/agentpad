@@ -888,14 +888,11 @@ namespace AgentPad.Tests
             Console.WriteLine($"preview: {frames.Count} frames written to {outDir}");
         }
 
-        /// <summary>The plugin icon: the napping cat on a dark rounded square.</summary>
+        /// <summary>The plugin icon: George the Scottish Straight's portrait badge.</summary>
         public static void Icon(String path)
         {
             var c = new Canvas(256, 256);
-            c.Clear(new Rgba(0, 0, 0, 0));
-            c.FillRoundRect(8, 8, 240, 240, 48, Theme.Background);
-            c.StrokeRoundRect(14, 14, 228, 228, 42, 8, Theme.NeedsYou);
-            Whimsy.SleepingCat(c, 37, 46, 3.4, 1.3, false, Theme.NeedsYou);
+            Whimsy.GeorgeBadge(c);
             File.WriteAllBytes(path, c.ToPng());
         }
     }

@@ -53,6 +53,10 @@
     <EmbeddedResource Include="..\..\hooks\agentpad.cmd" LogicalName="AgentPad.Embedded.agentpad.cmd" />
     <EmbeddedResource Include="..\..\profiles\AgentPad-Keypad.lp5" LogicalName="AgentPad.Embedded.AgentPad-Keypad.lp5" Condition="Exists('..\..\profiles\AgentPad-Keypad.lp5')" />
     <EmbeddedResource Include="..\..\profiles\AgentPad-Dialpad.lp5" LogicalName="AgentPad.Embedded.AgentPad-Dialpad.lp5" Condition="Exists('..\..\profiles\AgentPad-Dialpad.lp5')" />
+    <EmbeddedResource Include="package\metadata\Icon16x16.png" LogicalName="AgentPad.Embedded.Icon16x16.png" />
+    <EmbeddedResource Include="package\metadata\Icon32x32.png" LogicalName="AgentPad.Embedded.Icon32x32.png" />
+    <EmbeddedResource Include="package\metadata\Icon48x48.png" LogicalName="AgentPad.Embedded.Icon48x48.png" />
+    <EmbeddedResource Include="package\metadata\Icon256x256.png" LogicalName="AgentPad.Embedded.Icon256x256.png" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(StubPluginApi)' != 'true' And '$(UseNuGetPluginApi)' != 'true'">

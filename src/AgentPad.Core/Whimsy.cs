@@ -830,5 +830,93 @@ namespace AgentPad.Core
             c.FillCircle(cx, cy - (11.5 * s), 5.8 * s, Nose.WithAlpha(0.88));
             c.FillCircle(cx + (14 * s), cy - (8 * s), 5.5 * s, Nose.WithAlpha(0.88));
         }
+
+        // ── Plugin & Actions sidebar icon: close-up portrait of George ──────────
+
+        /// <summary>
+        /// Draws George the Scottish Straight's face badge so he stays crisp and recognizable
+        /// from 256x256 Marketplace cards all the way down to 16x16 / 32x32 in Logi Options+.
+        /// </summary>
+        public static void GeorgeBadge(Canvas c)
+        {
+            var s = Math.Min(c.Width, c.Height) / 256.0;
+            Double U(Double v) => v * s;
+            var o = U(6.5);
+
+            c.Clear(new Rgba(0, 0, 0, 0));
+            c.FillRoundRect(U(8), U(8), U(240), U(240), U(52), Theme.Background);
+            c.StrokeRoundRect(U(13), U(13), U(230), U(230), U(47), U(7.5), Theme.NeedsYou);
+
+            // Neat rounded Scottish Straight upright ears set wide on George's round plush head.
+            var earL = new List<(Double x, Double y)> { (U(44), U(120)), (U(55), U(52)), (U(102), U(86)) };
+            var earR = new List<(Double x, Double y)> { (U(154), U(86)), (U(201), U(52)), (U(212), U(120)) };
+            var innerL = new List<(Double, Double)> { (U(56), U(110)), (U(63), U(67)), (U(93), U(89)) };
+            var innerR = new List<(Double, Double)> { (U(163), U(89)), (U(193), U(67)), (U(200), U(110)) };
+            var earRound = U(11);
+
+            // Bold dark-espresso ink silhouette so 16x16 / 32x32 reads cleanly.
+            FillRoundedTri(c, earL, earRound + o, Ink);
+            FillRoundedTri(c, earR, earRound + o, Ink);
+            c.FillEllipse(U(128), U(142), U(88) + o, U(70) + o, Ink);
+            c.FillEllipse(U(128), U(158), U(98) + o, U(53) + o, Ink);
+
+            // Plush champagne-buff coat & warm rose inner ears.
+            FillRoundedTri(c, earL, earRound, Fur);
+            FillRoundedTri(c, earR, earRound, Fur);
+            c.FillPolygon(innerL, InnerEar);
+            c.FillPolygon(innerR, InnerEar);
+            c.Line(U(61), U(104), U(82), U(96), U(4.5), Cream.WithAlpha(0.75));
+            c.Line(U(195), U(104), U(174), U(96), U(4.5), Cream.WithAlpha(0.75));
+
+            c.FillEllipse(U(128), U(142), U(88), U(70), Fur);
+            c.FillEllipse(U(128), U(158), U(98), U(53), Fur);
+
+            // Subtle Scottish Straight forehead "M" shading.
+            c.Line(U(128), U(84), U(128), U(106), U(6.5), Tabby.WithAlpha(0.75));
+            c.Line(U(109), U(87), U(114), U(105), U(5.8), Tabby.WithAlpha(0.75));
+            c.Line(U(147), U(87), U(142), U(105), U(5.8), Tabby.WithAlpha(0.75));
+
+            // Plump ivory-cream peanut whisker pads + chin, soft cheek warmth, and curved white whiskers.
+            c.FillEllipse(U(111), U(169), U(22), U(16), Cream);
+            c.FillEllipse(U(145), U(169), U(22), U(16), Cream);
+            c.FillEllipse(U(128), U(178), U(19), U(12), Cream);
+            c.FillEllipse(U(56), U(164), U(14), U(9), Blush.WithAlpha(0.48));
+            c.FillEllipse(U(200), U(164), U(14), U(9), Blush.WithAlpha(0.48));
+
+            var wWhite = Whisker.WithAlpha(0.95);
+            for (var wi = 0; wi < 2; wi++)
+            {
+                var wy0 = 164 + (wi * 10);
+                var drop = 5 + (wi * 10);
+                var leftPts = new List<(Double, Double)>();
+                var rightPts = new List<(Double, Double)>();
+                for (var k = 0; k <= 4; k++)
+                {
+                    leftPts.Add(Bez((U(92), U(wy0)), (U(58), U(wy0 - 1)), (U(26), U(wy0 + drop)), k / 4.0));
+                    rightPts.Add(Bez((U(164), U(wy0)), (U(198), U(wy0 - 1)), (U(230), U(wy0 + drop)), k / 4.0));
+                }
+
+                c.Polyline(leftPts, U(3.4), wWhite);
+                c.Polyline(rightPts, U(3.4), wWhite);
+            }
+
+            // Terracotta-rose nose & sweet kitty mouth.
+            c.FillPolygon(new List<(Double, Double)> { (U(117), U(154)), (U(139), U(154)), (U(128), U(166)) }, Ink);
+            c.FillPolygon(new List<(Double, Double)> { (U(119), U(155.5)), (U(137), U(155.5)), (U(128), U(164.5)) }, Nose);
+            c.Polyline(Arc(U(120), U(169), U(8.5), U(6.5), 6), U(4.0), Ink);
+            c.Polyline(Arc(U(136), U(169), U(8.5), U(6.5), 6), U(4.0), Ink);
+
+            // Big round olive-gold Scottish Straight eyes!
+            foreach (var ex in new[] { 86.0, 170.0 })
+            {
+                var ey = 138.0;
+                c.FillCircle(U(ex), U(ey), U(21.5), Ink);
+                c.FillCircle(U(ex), U(ey), U(17.6), Iris);
+                c.FillCircle(U(ex), U(ey), U(14.0), IrisGlow);
+                c.FillCircle(U(ex), U(ey), U(10.2), Pupil);
+                c.FillCircle(U(ex - 6.2), U(ey - 6.8), U(5.6), Rgba.Hex("#FFFFFF"));
+                c.FillCircle(U(ex + 5.8), U(ey + 5.4), U(2.6), Rgba.Hex("#FFFFFF").WithAlpha(0.9));
+            }
+        }
     }
 }

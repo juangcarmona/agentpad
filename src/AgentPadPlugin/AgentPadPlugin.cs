@@ -1,6 +1,7 @@
 namespace Loupedeck.AgentPadPlugin
 {
     using System;
+    using System.IO;
 
     using AgentPad.Core;
 
@@ -28,6 +29,7 @@ namespace Loupedeck.AgentPadPlugin
         {
             try
             {
+                this.LoadPluginIcons();
                 Hub.Start();
                 PluginProvisioner.ExtractRuntimeOnStartup();
                 PluginLog.Info("AgentPad started; watching " + SlotStore.DefaultDir);
@@ -44,6 +46,36 @@ namespace Loupedeck.AgentPadPlugin
             {
                 Hub.Stop();
             }
+        }
+
+        private void LoadPluginIcons()
+        {
+            if (this.Info == null)
+            {
+                return;
+            }
+
+            this.Info.DisplayName = "AgentPad";
+            this.Info.Icon16x16 = ReadEmbeddedIcon("AgentPad.Embedded.Icon16x16.png", 16);
+            this.Info.Icon32x32 = ReadEmbeddedIcon("AgentPad.Embedded.Icon32x32.png", 32);
+            this.Info.Icon48x48 = ReadEmbeddedIcon("AgentPad.Embedded.Icon48x48.png", 48);
+            this.Info.Icon256x256 = ReadEmbeddedIcon("AgentPad.Embedded.Icon256x256.png", 256);
+        }
+
+        private static BitmapImage ReadEmbeddedIcon(String resourceName, Int32 fallbackSize)
+        {
+            var asm = typeof(AgentPadPlugin).Assembly;
+            using var stream = asm.GetManifestResourceStream(resourceName);
+            if (stream != null)
+            {
+                using var ms = new MemoryStream();
+                stream.CopyTo(ms);
+                return BitmapImage.FromArray(ms.ToArray());
+            }
+
+            var canvas = new Canvas(fallbackSize, fallbackSize);
+            Whimsy.GeorgeBadge(canvas);
+            return BitmapImage.FromArray(canvas.ToPng());
         }
     }
 }

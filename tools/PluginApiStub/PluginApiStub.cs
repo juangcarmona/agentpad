@@ -144,10 +144,31 @@ namespace Loupedeck
         public void Error(Exception ex, String text) { }
     }
 
+    public class PluginInfo
+    {
+        public String Name { get; set; }
+        public String OriginalName { get; set; }
+        public String DisplayName { get; set; }
+        public String Description { get; set; }
+        public String Author { get; set; }
+        public String Copyright { get; set; }
+        public String Version { get; set; }
+        public String Homepage { get; set; }
+        public BitmapImage Icon16x16 { get; set; }
+        public BitmapImage Icon32x32 { get; set; }
+        public BitmapImage Icon48x48 { get; set; }
+        public BitmapImage Icon256x256 { get; set; }
+        public BitmapImage Icon => this.Icon256x256;
+        public UInt32 BackgroundColor { get; set; }
+        public UInt32 ForegroundColor { get; set; }
+        public UInt32 TextColor { get; set; }
+    }
+
     public abstract class Plugin
     {
         public virtual Boolean UsesApplicationApiOnly => false;
         public virtual Boolean HasNoApplication => false;
+        public PluginInfo Info { get; } = new PluginInfo();
         public PluginLogFile Log { get; } = new PluginLogFile();
         public virtual void Load() { }
         public virtual void Unload() { }
