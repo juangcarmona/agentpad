@@ -12,8 +12,11 @@ namespace AgentPad.Core
     /// </summary>
     public sealed class SlotStore
     {
-        public static readonly TimeSpan SubagentDoneTtl = TimeSpan.FromMinutes(10);
-        public static readonly TimeSpan SessionDoneToIdle = TimeSpan.FromMinutes(15);
+        public static readonly TimeSpan DefaultDoneTtl = TimeSpan.FromSeconds(45);
+        public static readonly TimeSpan IdleTtl = TimeSpan.FromSeconds(90);
+        public static readonly TimeSpan ErrorTtl = TimeSpan.FromMinutes(3);
+        public static readonly TimeSpan SubagentDoneTtl = DefaultDoneTtl;
+        public static readonly TimeSpan SessionDoneToIdle = DefaultDoneTtl;
         public static readonly TimeSpan StaleTtl = TimeSpan.FromHours(12);
         public const Int64 MaxSlotFileBytes = 65536;
         public const Int32 MaxSlotFiles = 256;
@@ -22,12 +25,15 @@ namespace AgentPad.Core
         private readonly Func<Int64> _now;
         private readonly Func<Int32, Boolean> _isAlive;
 
-        public SlotStore(String dir, Func<Int64> now = null, Func<Int32, Boolean> isAlive = null)
+        public SlotStore(String dir, Func<Int64> now = null, Func<Int32, Boolean> isAlive = null, Double doneSeconds = 45)
         {
             this._dir = dir;
             this._now = now ?? (() => DateTimeOffset.UtcNow.ToUnixTimeSeconds());
             this._isAlive = isAlive ?? IsProcessAlive;
+            this.DoneSeconds = doneSeconds;
         }
+
+        public Double DoneSeconds { get; set; } = DefaultDoneTtl.TotalSeconds;
 
         public static String DefaultDir =>
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".agentboard", "slots");
@@ -64,7 +70,7 @@ namespace AgentPad.Core
 
             SweepStaleTempEntries(this._dir);
 
-            var keep = Apply(list, this._now(), this._isAlive, out var expired);
+            var keep = Apply(list, this._now(), this._isAlive, out var expired, this.DoneSeconds);
             foreach (var key in expired)
             {
                 this.Delete(key);
@@ -85,9 +91,15 @@ namespace AgentPad.Core
         }
 
         /// <summary>Pure lifecycle rules (unit-tested). Returns the records to show; <paramref name="expired"/> lists keys to delete.</summary>
-        public static List<AgentRecord> Apply(List<AgentRecord> all, Int64 now, Func<Int32, Boolean> isAlive, out List<String> expired)
+        public static List<AgentRecord> Apply(
+            List<AgentRecord> all,
+            Int64 now,
+            Func<Int32, Boolean> isAlive,
+            out List<String> expired,
+            Double doneSeconds = 45)
         {
             expired = new List<String>();
+            var doneTtl = Math.Max(5.0, doneSeconds);
             var sessions = all.Where(r => !r.IsSubagent && !String.IsNullOrEmpty(r.Session))
                 .GroupBy(r => r.Session, StringComparer.Ordinal)
                 .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.Ts).First(), StringComparer.Ordinal);
@@ -114,17 +126,25 @@ namespace AgentPad.Core
                         r.State = AgentState.Done;
                         r.Since = parent.Ts;
                     }
-
-                    if ((r.State == AgentState.Done || r.State == AgentState.Error || r.State == AgentState.Idle)
-                        && now - r.Since > SubagentDoneTtl.TotalSeconds)
-                    {
-                        expired.Add(r.Key);
-                        continue;
-                    }
                 }
-                else if (r.State == AgentState.Done && now - r.Since > SessionDoneToIdle.TotalSeconds)
+
+                // Finished boxes stay green for doneTtl (default 45s) and then disappear cleanly from the board.
+                if (r.State == AgentState.Done && (now - r.Since) > doneTtl)
                 {
-                    r.State = AgentState.Idle;
+                    expired.Add(r.Key);
+                    continue;
+                }
+
+                if (r.State == AgentState.Idle && (now - r.Since) > IdleTtl.TotalSeconds)
+                {
+                    expired.Add(r.Key);
+                    continue;
+                }
+
+                if (r.State == AgentState.Error && (now - r.Since) > ErrorTtl.TotalSeconds)
+                {
+                    expired.Add(r.Key);
+                    continue;
                 }
 
                 keep.Add(r);

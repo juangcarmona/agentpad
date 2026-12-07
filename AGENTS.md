@@ -55,6 +55,6 @@ agentpad done "migration complete, tests green" --tool cursor
 
 ```bash
 dotnet run --project tests/AgentPad.Tests     # 32 C# unit & adversarial tests
-bash tests/hooks-test.sh                      # 46 hook, CLI, ask, MCP, install & uninstall tests
+bash tests/hooks-test.sh                      # 47 hook, CLI, ask, MCP, install & uninstall tests
 dotnet build -c Release -p:StubPluginApi=true src/AgentPadPlugin/AgentPadPlugin.csproj
 ```

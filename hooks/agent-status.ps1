@@ -68,6 +68,7 @@ try {
     if (-not $sid) { $sid = "pid$agentPid" }
 
     $beat = 0
+    $isIdlePrompt = $false
     $detail = $toolName
     $state = ''
     switch ($ev) {
@@ -80,7 +81,7 @@ try {
             if ($ntype -in @('permission_prompt', 'elicitation_dialog', 'elicitation_url_dialog', 'agent_needs_input', 'ToolPermission', '')) {
                 $state = 'needs_you'; $detail = $msg
             } elseif ($ntype -eq 'idle_prompt') {
-                $state = 'done'; $detail = ''
+                $state = 'done'; $detail = ''; $isIdlePrompt = $true
             } else { exit 0 }
         }
         { $_ -in @('Stop', 'AfterAgent', 'SubagentStop', 'agent-turn-complete') } {
@@ -100,6 +101,7 @@ try {
     $rawKey = if ($aid) { "$sid--$aid" } else { $sid }
     $key = $rawKey -replace '[^A-Za-z0-9_.-]', '_'
     $file = Join-Path $dir "$key.json"
+    if ($isIdlePrompt -and -not (Test-Path $file)) { exit 0 }
     $now = [int64][DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
 
     $mutex = New-Object System.Threading.Mutex($false, "Local\AgentPad_$key")

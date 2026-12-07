@@ -406,10 +406,10 @@ namespace AgentPad.Core
             Double Y(Double v) => y + (v * s);
             var o = O * s;
 
-            var stride = now * 14.5;
-            var bob = Math.Abs(Math.Sin(stride)) * 2.4;
-            var tilt = Math.Cos(stride) * 1.1;
-            var wag = Math.Sin(now * 10.5) * 3.2;
+            var stride = now * 8.2;
+            var bob = Math.Abs(Math.Sin(stride)) * 2.1;
+            var tilt = Math.Cos(stride) * 0.95;
+            var wag = Math.Sin(now * 6.0) * 3.0;
             Double hx = 12.2, hy = -8.6 - bob - (tilt * 0.4);
 
             var legs = new List<(Double hx, Double hy, Double fx, Double fy)>();

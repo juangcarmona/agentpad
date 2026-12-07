@@ -63,7 +63,7 @@ namespace AgentPad.Core
 
         public static Boolean IsDormant(IReadOnlyList<AgentRecord> records, Int64 now) =>
             records.Count == 0
-            || records.All(r => r.State == AgentState.Idle && now - r.Since > SlotStore.SessionDoneToIdle.TotalSeconds);
+            || records.All(r => r.State == AgentState.Idle && now - r.Since > SlotStore.IdleTtl.TotalSeconds);
 
         public static Tile[] BuildQuestionTiles(QuestionPrompt q, Int32 selectedOption)
         {

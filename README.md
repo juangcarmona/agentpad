@@ -19,7 +19,7 @@ Hooks wire up Claude Code, Codex CLI, Antigravity CLI (`agy`), and Gemini CLI au
 | Blue light circling the edge, campfire | Working. Every tool call feeds the fire, and it dies back to embers when calls stop, so a tiny flame on a running agent usually means it stalled. Optional 0 to 100% progress bar underneath. |
 | Amber glow, George napping with z's | Waiting on you (permission prompt or question). George is my Scottish Straight; after 2 minutes the key turns red and he wakes up and waves. |
 | Question card + `A` through `G` keys | Multiple-choice prompt from MCP or `agentpad ask`. A green `REC` badge marks the recommended answer; key 9 lets you type in the terminal instead. |
-| Green outline, checkmark, sparkles | Done, with the agent's last line underneath. Finished sub-agents fade out over 10 minutes. |
+| Green outline, checkmark, sparkles | Done, with the agent's last line underneath. Stays green for 45 seconds (`doneSeconds` in `config.json`), then clears so the key frees up. |
 | Red outline, smoke | Stopped with an error (rate limit, API error, or a failed `agentpad run`). |
 | `+3` on key 9 | More than 9 agents are active. Colored dots show the hidden ones' states; press key 9 to page through them. |
 | App icon + color pill | Idle launchpad when no agents are active (or after pressing *Clear finished*): Claude, Antigravity, Codex, GitHub Copilot, Gemini, Cursor, VS Code, iTerm2 or Windows Terminal, and Terminal or PowerShell. |
@@ -168,6 +168,7 @@ Optional `~/.agentboard/config.json`:
   "shows": true,
   "idleShows": true,
   "idleSeconds": 120,
+  "doneSeconds": 45,
   "launchpad": true,
   "launchpadCwd": "~/projects",
   "launchers": ["claude", "agy", "codex", "copilot", "gemini", "cursor", "vscode", "iterm", "terminal"]
@@ -182,7 +183,7 @@ Building the plugin yourself requires the [.NET 10 SDK](https://dotnet.microsoft
 
 ```bash
 dotnet run --project tests/AgentPad.Tests     # 32 unit tests (core, renderer, prompts, controls, shows, bootstrap)
-bash tests/hooks-test.sh                      # 46 hook, CLI, ask, MCP, install, and uninstall tests
+bash tests/hooks-test.sh                      # 47 hook, CLI, ask, MCP, install, and uninstall tests
 dotnet build -c Release src/AgentPadPlugin    # builds and hot-reloads into Logi Plugin Service
 bash scripts/pack.sh                          # writes dist/AgentPad.lplug4 + .lp5 profiles + OS archives
 ```

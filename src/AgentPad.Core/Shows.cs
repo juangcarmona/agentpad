@@ -305,7 +305,7 @@ namespace AgentPad.Core
         public const Double Gap = 29;
         public const Double Pitch = Key + Gap;
         public const Double GridSize = (3 * Key) + (2 * Gap);
-        public const Double ParadeRowSeconds = 2.2;
+        public const Double ParadeRowSeconds = 4.6;
         public static readonly Int32[] DefaultParadeRows = { 0, 1, 2 };
 
         public static void Draw(Canvas c, Show show, Int32 keyIndex, Double now)
@@ -350,15 +350,15 @@ namespace AgentPad.Core
             var row = activeRows[stage];
             var p = (t - (stage * ParadeRowSeconds)) / ParadeRowSeconds;
             var dir = stage % 2 == 0 ? 1.0 : -1.0;
-            var span = GridSize + 210;
-            var georgeX = dir > 0 ? -85 + (p * span) : GridSize + 85 - (p * span);
+            var span = GridSize + 130;
+            var georgeX = dir > 0 ? -58 + (p * span) : GridSize + 58 - (p * span);
             var y = (row * Pitch) + 86;
             var ballX = georgeX + (dir * 38);
             var willowX = georgeX - (dir * 45);
-            var hop = Math.Abs(Math.Sin(t * 7.5)) * 6.5;
+            var hop = Math.Abs(Math.Sin(t * 4.5)) * 5.2;
 
-            Whimsy.YarnBall(c, (ballX - ox) * s, (y + 4 - hop - oy) * s, s, dir * t * 9, dir, (y + 9 - oy) * s);
-            Whimsy.RunningCat(c, (willowX - ox) * s, (y + 1.8 - oy) * s, s * 0.84, dir, (now * 1.18) + 0.7, Whimsy.WillowCoat);
+            Whimsy.YarnBall(c, (ballX - ox) * s, (y + 4 - hop - oy) * s, s, dir * t * 4.8, dir, (y + 9 - oy) * s);
+            Whimsy.RunningCat(c, (willowX - ox) * s, (y + 1.8 - oy) * s, s * 0.84, dir, (now * 1.08) + 0.7, Whimsy.WillowCoat);
             Whimsy.RunningCat(c, (georgeX - ox) * s, (y - oy) * s, s, dir, now, Whimsy.GeorgeCoat);
         }
 

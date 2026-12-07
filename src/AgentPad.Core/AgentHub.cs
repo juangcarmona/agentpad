@@ -69,6 +69,7 @@ namespace AgentPad.Core
             this._prompts = prompts ?? new PromptStore(this._rootDir, () => (Int64)this._clock());
             this._steering = steering ?? new SteeringStore(this._rootDir);
             this.Settings = settings ?? PadSettings.Load(this._rootDir);
+            this._store.DoneSeconds = this.Settings.DoneSeconds;
             this._launchers = this.Settings.Launchpad ? Launchpad.Resolve(this.Settings.Launchers) : null;
         }
 
@@ -206,6 +207,8 @@ namespace AgentPad.Core
                         this.Settings.Shows = fresh.Shows;
                         this.Settings.IdleShows = fresh.IdleShows;
                         this.Settings.IdleSeconds = fresh.IdleSeconds;
+                        this.Settings.DoneSeconds = fresh.DoneSeconds;
+                        this._store.DoneSeconds = fresh.DoneSeconds;
                     }
 
                     if (timerChanged)
@@ -857,6 +860,7 @@ namespace AgentPad.Core
         public Boolean Shows { get; set; } = true;
         public Boolean IdleShows { get; set; } = true;
         public Int32 IdleSeconds { get; set; } = 120;
+        public Int32 DoneSeconds { get; set; } = 45;
         public Boolean Launchpad { get; set; } = true;
         public String LaunchpadCwd { get; set; } = "";
         public List<String> Launchers { get; set; }
@@ -913,6 +917,7 @@ namespace AgentPad.Core
                 obj["shows"] = this.Shows;
                 obj["idleShows"] = this.IdleShows;
                 obj["idleSeconds"] = Math.Max(15, this.IdleSeconds);
+                obj["doneSeconds"] = Math.Max(5, this.DoneSeconds);
 
                 var tmp = path + ".tmp." + Guid.NewGuid().ToString("N");
                 File.WriteAllText(tmp, obj.ToJsonString(PrettyJson) + "\n", new UTF8Encoding(false));

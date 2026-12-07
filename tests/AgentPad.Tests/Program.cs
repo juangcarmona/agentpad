@@ -26,7 +26,7 @@ namespace AgentPad.Tests
             Run(nameof(DeadProcessIsRemoved), DeadProcessIsRemoved);
             Run(nameof(InterruptedSubagentBecomesDone), InterruptedSubagentBecomesDone);
             Run(nameof(OldSubagentResultExpires), OldSubagentResultExpires);
-            Run(nameof(OldSessionResultTurnsIdle), OldSessionResultTurnsIdle);
+            Run(nameof(FinishedSessionStaysGreenThenExpires), FinishedSessionStaysGreenThenExpires);
             Run(nameof(StoreReadsAndDeletesFiles), StoreReadsAndDeletesFiles);
             Run(nameof(HeatTracksActivity), HeatTracksActivity);
             Run(nameof(ParadeRunsWhenJobFinishes), ParadeRunsWhenJobFinishes);
@@ -215,14 +215,17 @@ namespace AgentPad.Tests
         private static void OldSubagentResultExpires()
         {
             var sub = A("s--1", AgentState.Done, ts: 1000, session: "s", sub: true);
-            SlotStore.Apply(new List<AgentRecord> { sub }, 1000 + 601, _ => true, out var expired);
-            Assert(expired.Contains("s--1"), "expired after 10 min");
+            SlotStore.Apply(new List<AgentRecord> { sub }, 1000 + 46, _ => true, out var expired);
+            Assert(expired.Contains("s--1"), "sub-agent done box expires after 45s");
         }
 
-        private static void OldSessionResultTurnsIdle()
+        private static void FinishedSessionStaysGreenThenExpires()
         {
-            var keep = SlotStore.Apply(new List<AgentRecord> { A("s", AgentState.Done, ts: 1000) }, 1000 + 901, _ => true, out var expired);
-            Assert(expired.Count == 0 && keep[0].State == AgentState.Idle, "session stays, as idle");
+            var stillGreen = SlotStore.Apply(new List<AgentRecord> { A("s", AgentState.Done, ts: 1000) }, 1000 + 30, _ => true, out var notYet);
+            Assert(notYet.Count == 0 && stillGreen.Count == 1 && stillGreen[0].State == AgentState.Done, "session stays green during DoneSeconds window");
+
+            var afterTtl = SlotStore.Apply(new List<AgentRecord> { A("s", AgentState.Done, ts: 1000) }, 1000 + 46, _ => true, out var expired);
+            Assert(afterTtl.Count == 0 && expired.SequenceEqual(new[] { "s" }), "finished session disappears after 45s instead of piling up");
         }
 
         private static void StoreReadsAndDeletesFiles()
@@ -285,7 +288,7 @@ namespace AgentPad.Tests
             Assert(ch.Current.Rows.SequenceEqual(new[] { 1, 2 }), "appended bottom row: " + String.Join(",", ch.Current.Rows));
             Assert(Math.Abs(ch.Current.Duration - (2 * ShowRenderer.ParadeRowSeconds)) < 0.01, "2-row duration");
 
-            ch.Update(b.Tiles, 1001 + 10);
+            ch.Update(b.Tiles, 1001 + 12);
             Assert(ch.Current == null, "show ends");
 
             // Manual preview Play() with no row filter still runs across all 3 rows.
@@ -901,7 +904,8 @@ namespace AgentPad.Tests
                   T0 - (40 * (i + 1)), i % 4 == 1 ? "explorer" : null, "b0", beats: Enumerable.Range(0, 20).Select(k => T0 - 30 + (k * (1.7 + (i * 0.2)))).Where(b => b <= t).ToArray())).ToList();
 
             Scene("giant", t => (Busy(t), new Show(ShowKind.GiantCat, T0, 7.2, 7)), T0, T0 + 7.2, 12);
-            Scene("parade", t => (Busy(t), new Show(ShowKind.CatParade, T0, 6.6, 7)), T0, T0 + 6.6, 12);
+            var paradeDur = Choreographer.DurationOf(ShowKind.CatParade);
+            Scene("parade", t => (Busy(t), new Show(ShowKind.CatParade, T0, paradeDur, 7)), T0, T0 + paradeDur, 12);
             Scene("star", t => (Busy(t), new Show(ShowKind.ShootingStar, T0, 2.8, 7)), T0, T0 + 2.8, 15);
             Scene("confetti", t => (Busy(t).Select(r => { r.State = AgentState.Done; r.Since = (Int64)T0; return r; }).ToList(),
                 new Show(ShowKind.Confetti, T0, 4.2, 7)), T0, T0 + 4.2, 12);

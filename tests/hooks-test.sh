@@ -50,6 +50,8 @@ check "idle prompt → done" c1 '.state=="done"'
 claude '{"hook_event_name":"SessionEnd","session_id":"c1","cwd":"/Users/me/code/myapp","reason":"prompt_input_exit"}'
 gone "session end removes the session" c1
 gone "…and its sub-agents" c1--ag7
+claude '{"hook_event_name":"Notification","session_id":"c1","cwd":"/Users/me/code/myapp","notification_type":"idle_prompt","message":"Claude is waiting for your input"}'
+gone "trailing idle_prompt does not resurrect finished session" c1
 
 echo "Codex"
 "$HOOK" codex "" '{"type":"agent-turn-complete","thread-id":"th-9","cwd":"/Users/me/code/api","last-assistant-message":"Migration added"}'

@@ -58,6 +58,7 @@ if [ "${AGENTPAD_CLI:-0}" = "1" ]; then PID="${AGENTPAD_PID:-0}"; fi
 [ -n "$SID" ] || SID="pid$PID"
 
 BEAT=0
+IS_IDLE_PROMPT=0
 DETAIL="$TOOLNAME"
 case "$EVENT" in
   SessionStart)                                      STATE=idle; DETAIL="" ;;
@@ -69,7 +70,7 @@ case "$EVENT" in
   Notification)
     case "$NTYPE" in
       permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input|ToolPermission|"") STATE=needs_you; DETAIL="$MESSAGE" ;;
-      idle_prompt) STATE=done; DETAIL="" ;;
+      idle_prompt) STATE=done; DETAIL=""; IS_IDLE_PROMPT=1 ;;
       *) exit 0 ;;
     esac ;;
   Stop|AfterAgent|SubagentStop|agent-turn-complete)
@@ -84,6 +85,8 @@ esac
 if [ -n "$AID" ]; then KEY="$SID--$AID"; KIND=subagent; else KEY="$SID"; KIND=session; fi
 KEY="$(printf '%s' "$KEY" | tr -c 'A-Za-z0-9_.-' '_')"
 FILE="$DIR/$KEY.json"
+# Do not resurrect a finished session whose green box already expired and disappeared.
+[ "$IS_IDLE_PROMPT" = 1 ] && [ ! -f "$FILE" ] && exit 0
 NOW="$(date +%s)"
 
 LOCK="$DIR/.lock.$KEY"
