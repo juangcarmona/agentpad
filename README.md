@@ -194,4 +194,4 @@ Run into "Action not available", a terminal that won't focus, or a hook snag? Pl
 
 ## License
 
-Plugin packaging follows Logitech's [Actions SDK](https://github.com/Logitech/actions-sdk). MIT License; see [LICENSE](LICENSE).
+Plugin packaging follows Logitech's [Actions SDK](https://github.com/Logitech/actions-sdk). See [RELEASE_NOTES.md](RELEASE_NOTES.md) for version history. MIT License; see [LICENSE](LICENSE).

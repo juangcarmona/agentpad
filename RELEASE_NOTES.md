@@ -1,0 +1,40 @@
+# Release Notes
+
+## v0.1.7 (2026-12-06)
+
+- `install.sh` and `install.ps1` now extract `AgentPad.lplug4` directly into `LogiPluginService/Plugins/AgentPad` and hot-reload in place (`loupedeck:plugin/AgentPad/reload`) instead of calling `uninstall` first. Existing keypad layouts stay live across upgrades with no orange warning icons and no modal install click required.
+- On Windows, upgrades rename any loaded DLLs (`*.old.*`) before extracting so `LogiPluginHost` never blocks an in-place update.
+
+## v0.1.6 (2026-12-06)
+
+- Finished sessions and sub-agents stay green (`✓ Done`) for 45 seconds (`doneSeconds` in `~/.agentboard/config.json`) and then clear automatically so keys free back up instead of stacking finished runs on the overflow counter.
+- Trailing `idle_prompt` notifications arriving after a finished slot has already cleared are ignored so old green boxes never reappear.
+- Slowed George and Willow's finish run by ~2.4x (`4.6s` per row, roughly one button width per second) and eased their stride, tail wag, and yarn bounce to match.
+
+## v0.1.5 (2026-12-06)
+
+- When a running job finishes, George and Willow now race specifically across the three buttons of that job's row (for example, across the middle row when a middle-row button finishes) while leaving the other rows untouched. Additional rows finishing mid-run queue right behind.
+
+## v0.1.4 (2026-12-06)
+
+- Added `Whimsy.GeorgeBadge` and wired `Plugin.Info.Icon16x16..Icon256x256` inside `AgentPadPlugin.Load()` so AgentPad displays George's portrait icon in the Logi Options+ Actions and Plugins panel at every icon size.
+
+## v0.1.3 (2026-12-06)
+
+- Giant George now pops up automatically while jobs are running, George and Willow run when jobs finish, and a new `IDLE CATS` control (`idleShows` / `idleSeconds` in `config.json`) plays ambient shows after two minutes of computer idle time and snaps right back on mouse or keyboard input.
+- Redesigned all nine Page 2 control keys with category badges, plain-English explanations, and 4-step segmented meters for `Autonomy` (`plan`, `careful`, `standard`, `autopilot`), `Effort` (`fast`, `balanced`, `deep`, `max`), `Idle Cats`, and `Motion`.
+- Added one-line uninstallers (`uninstall.sh` and `uninstall.ps1`).
+
+## v0.1.2 (2026-12-06)
+
+- Modeled the keypad cats on George (Scottish Straight) and his friend Willow (Scottish Fold), with updated coat palettes, big olive-gold eyes, plump peanut whisker pads, and folded-ear sprites in the yarn parade.
+
+## v0.1.1 (2026-12-06)
+
+- Embedded the hook scripts, `agentpad` CLI, stdlib Python MCP server (`agentpad mcp`), and `.lp5` profiles inside `AgentPadPlugin.dll` so standalone `.lplug4` installs extract `~/.agentboard/bin` on startup.
+- Added the one-tap `Setup agent hooks & MCP` (`Hooks+MCP`) action with `.agentpad.bak` config backups and visible exports in `Downloads/AgentPad`.
+
+## v0.1.0 (2026-12-06)
+
+- Initial release for Logitech MX Creative Console (Keypad + Dialpad) on macOS and Windows (`Logi Options+ 6.4+`).
+- Live 9-key agent board for Claude Code, Codex, Antigravity (`agy`), Gemini CLI, and custom CLI/MCP tools, with tool-velocity campfires, `0-100%` progress bars, sleeping-cat permission alerts, terminal tab focus, `A-G` MCP Question Deck (`REC` badges), idle app Launchpad, 1-button `AgentPad Workspace` folder, and pre-built `.lp5` device profiles.
