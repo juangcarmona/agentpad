@@ -239,32 +239,43 @@ if ((Test-Path $VisibleLplug) -and -not $HooksOnly -and -not $Uninstall -and ($e
     Write-Host ''
     Write-Host 'Logi Options+ plugin'
     if ($DryRun) {
-        Write-Host "  would launch Logi Options+ and open $VisibleLplug"
+        Write-Host "  would install $VisibleLplug into $LogiPluginsDir\AgentPad and hot-reload"
     } else {
-        if ($LogiPluginsDir -and (Test-Path (Join-Path $LogiPluginsDir 'AgentPad\metadata\LoupedeckPackage.yaml'))) {
-            try { Start-Process 'loupedeck:plugin/AgentPad/uninstall' -ErrorAction SilentlyContinue; Start-Sleep -Seconds 1 } catch {}
-            Remove-Item -Recurse -Force -ErrorAction SilentlyContinue (Join-Path $LogiPluginsDir 'AgentPad')
-        }
-        # LogiPluginService drops .lplug4 install events if the Logi Options+ GUI window is not open yet.
-        $OptionsProc = Get-Process -Name 'logioptionsplus' -ErrorAction SilentlyContinue
-        if (-not $OptionsProc) {
-            $OptionsExe = Join-Path $env:ProgramFiles 'LogiOptionsPlus\logioptionsplus.exe'
-            if (Test-Path $OptionsExe) {
-                Write-Host '  starting   Logi Options+ (waiting for UI connection)...'
-                Start-Process $OptionsExe
-                Start-Sleep -Seconds 6
+        $installedDirectly = $false
+        if ($LogiPluginsDir) {
+            try {
+                Add-Type -AssemblyName System.IO.Compression.FileSystem
+                $destPluginDir = Join-Path $LogiPluginsDir 'AgentPad'
+                New-Item -ItemType Directory -Force -Path $destPluginDir | Out-Null
+                # Clean previous .old DLLs, then rename any currently loaded DLLs so NTFS allows overwriting in place.
+                Get-ChildItem -Path $destPluginDir -Recurse -Filter '*.old.*' -ErrorAction SilentlyContinue |
+                    Remove-Item -Force -ErrorAction SilentlyContinue
+                $stamp = [Guid]::NewGuid().ToString('N').Substring(0, 8)
+                Get-ChildItem -Path $destPluginDir -Recurse -Filter '*.dll' -ErrorAction SilentlyContinue | ForEach-Object {
+                    Move-Item -Force -LiteralPath $_.FullName -Destination ($_.FullName + ".old.$stamp") -ErrorAction SilentlyContinue
+                }
+                $stageDir = Join-Path $LogiPluginsDir ".AgentPad.stage.$stamp"
+                [System.IO.Compression.ZipFile]::ExtractToDirectory($VisibleLplug, $stageDir)
+                Copy-Item -Recurse -Force -Path (Join-Path $stageDir '*') -Destination $destPluginDir
+                Remove-Item -Recurse -Force -LiteralPath $stageDir -ErrorAction SilentlyContinue
+                Start-Process 'loupedeck:plugin/AgentPad/reload' -ErrorAction SilentlyContinue
+                Write-Host "  installed  $destPluginDir and hot-reloaded in LogiPluginService"
+                $installedDirectly = $true
+            } catch {
+                $installedDirectly = $false
             }
         }
-        Start-Process $VisibleLplug
-        Write-Host "  opened     $VisibleLplug"
-        Write-Host "  IMPORTANT: Click 'Install' / 'Continue' on the AgentPad prompt in Logi Options+ first."
-        Write-Host "             (Importing a profile before the plugin is installed shows 'Action not available'.)"
+        if (-not $installedDirectly) {
+            Start-Process $VisibleLplug
+            Write-Host "  opened     $VisibleLplug"
+            Write-Host "  IMPORTANT: Click 'Install' / 'Continue' on the AgentPad prompt in Logi Options+ first."
+        }
     }
 }
 
 if ((Test-Path $KeypadProfile) -and -not $HooksOnly -and -not $Uninstall -and -not $DryRun) {
     Write-Host ''
-    Write-Host 'Logi Options+ layout (after clicking Install on the plugin prompt)'
+    Write-Host 'Logi Options+ layout'
     Write-Host "  1-key setup:  drag 'AgentPad Workspace (all 9 keys)' onto any single key"
     Write-Host '  Full profile: click ''+'' -> Import Profile and pick:'
     Write-Host "                $KeypadProfile"

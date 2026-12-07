@@ -225,43 +225,40 @@ if [ -n "$VISIBLE_LPLUG" ] && [ "$HOOKS_ONLY" = false ] && [ "${AGENTPAD_SKIP_OP
     if [ -f "$LOGI_PLUGINS_DIR/AgentPad/metadata/LoupedeckPackage.yaml" ]; then
       INSTALLED_VER="$(awk '/^version:/ { print $2; exit }' "$LOGI_PLUGINS_DIR/AgentPad/metadata/LoupedeckPackage.yaml" || true)"
     fi
-    # If an older plugin version is installed, unload and remove it first so LogiPluginService doesn't keep the old DLL loaded.
-    if [ -n "$INSTALLED_VER" ] && [ -n "$BUNDLE_VER" ] && [ "$INSTALLED_VER" != "$BUNDLE_VER" ]; then
-      say "  upgrading  removing older AgentPad ($INSTALLED_VER -> $BUNDLE_VER)..."
-      open "loupedeck:plugin/AgentPad/uninstall" >/dev/null 2>&1 || true
-      sleep 1
-      rm -rf "$LOGI_PLUGINS_DIR/AgentPad"
-    fi
-    # LogiPluginService drops .lplug4 install events if the Logi Options+ GUI window is not open and connected yet.
-    OPTIONS_APP=""
-    if [ -d "/Applications/logioptionsplus.app" ]; then OPTIONS_APP="/Applications/logioptionsplus.app"
-    elif [ -d "$HOME/Applications/logioptionsplus.app" ]; then OPTIONS_APP="$HOME/Applications/logioptionsplus.app"; fi
-    if [ -d "/Applications/Utilities/LogiPluginService.app" ] && ! pgrep -x LogiPluginService >/dev/null 2>&1; then
-      open -g "/Applications/Utilities/LogiPluginService.app" >/dev/null 2>&1 || true
-      sleep 2
-    fi
-    if [ -n "$OPTIONS_APP" ]; then
-      if pgrep -x logioptionsplus >/dev/null 2>&1; then
-        open -a "$OPTIONS_APP" >/dev/null 2>&1 || true
-        sleep 1.5
+
+    # Extract directly into LogiPluginService/Plugins/AgentPad and hot-reload in place.
+    # Never call 'loupedeck:plugin/AgentPad/uninstall' during an upgrade: uninstalling turns active
+    # keypad buttons into orange warning triangles and drops .lplug4 prompts on cold UI startups.
+    if command -v unzip >/dev/null 2>&1 && mkdir -p "$LOGI_PLUGINS_DIR" 2>/dev/null; then
+      STAGE_DIR="$LOGI_PLUGINS_DIR/.AgentPad.stage.$$"
+      rm -rf "$STAGE_DIR"
+      mkdir -p "$STAGE_DIR"
+      if unzip -qo "$VISIBLE_LPLUG" -d "$STAGE_DIR" 2>/dev/null; then
+        rm -rf "$LOGI_PLUGINS_DIR/AgentPad" "$LOGI_PLUGINS_DIR/agentpad"
+        mv "$STAGE_DIR" "$LOGI_PLUGINS_DIR/AgentPad"
+        if [ -d "/Applications/Utilities/LogiPluginService.app" ] && ! pgrep -x LogiPluginService >/dev/null 2>&1; then
+          open -g "/Applications/Utilities/LogiPluginService.app" >/dev/null 2>&1 || true
+          sleep 2
+        fi
+        open "loupedeck:plugin/AgentPad/reload" >/dev/null 2>&1 || true
+        if [ -n "$INSTALLED_VER" ] && [ -n "$BUNDLE_VER" ] && [ "$INSTALLED_VER" != "$BUNDLE_VER" ]; then
+          say "  upgraded   AgentPad ($INSTALLED_VER -> $BUNDLE_VER) and hot-reloaded in LogiPluginService"
+        else
+          say "  installed  $LOGI_PLUGINS_DIR/AgentPad (${BUNDLE_VER:-latest}) and hot-reloaded"
+        fi
       else
-        say "  starting   Logi Options+ (waiting for UI connection)..."
-        open -a "$OPTIONS_APP" >/dev/null 2>&1 || true
-        for _ in 1 2 3 4 5 6 7 8 9 10; do
-          pgrep -x logioptionsplus >/dev/null 2>&1 && break
-          sleep 0.5
-        done
-        sleep 6
+        rm -rf "$STAGE_DIR"
+        open "$VISIBLE_LPLUG" || say "  note: double-click $VISIBLE_LPLUG in Finder to install in Logi Options+"
+        say "  opened     $VISIBLE_LPLUG"
       fi
+    else
+      open "$VISIBLE_LPLUG" || say "  note: double-click $VISIBLE_LPLUG in Finder to install in Logi Options+"
+      say "  opened     $VISIBLE_LPLUG"
     fi
-    open "$VISIBLE_LPLUG" || say "  note: double-click $VISIBLE_LPLUG in Finder to install in Logi Options+"
-    say "  opened     $VISIBLE_LPLUG"
-    say "  IMPORTANT: Click 'Install' / 'Continue' on the AgentPad prompt in Logi Options+ first."
-    say "             (Importing a profile before the plugin is installed shows 'Action not available'.)"
     say ""
   elif [ "$MODE" = dry ]; then
     say "Logi Options+ plugin"
-    say "  would launch Logi Options+ and open $VISIBLE_DIR/AgentPad.lplug4"
+    say "  would install $VISIBLE_DIR/AgentPad.lplug4 into $LOGI_PLUGINS_DIR/AgentPad and hot-reload"
     say ""
   fi
 fi
@@ -269,7 +266,7 @@ fi
 case "$MODE" in
   install)
     if [ -f "$VISIBLE_KEYPAD" ] && [ "$HOOKS_ONLY" = false ]; then
-      say "Logi Options+ layout (after clicking Install on the plugin prompt)"
+      say "Logi Options+ layout"
       say "  1-key setup:  drag 'AgentPad Workspace (all 9 keys)' onto any single key"
       say "  Full profile: click '+' -> Import Profile and pick:"
       say "                $VISIBLE_KEYPAD"
