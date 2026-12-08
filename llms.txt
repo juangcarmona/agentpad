@@ -6,7 +6,7 @@ AgentPad gives each concurrent coding agent session and sub-agent (Claude Code, 
 
 - Repository: https://github.com/rickcrawford/agentpad
 - Releases (macOS & Windows, no .NET SDK required): https://github.com/rickcrawford/agentpad/releases/latest
-- Compatible Hardware: [Logitech MX Creative Keypad](https://link.amazon/B08f9yW2Y) (affiliate link), MX Creative Console (Keypad + Dialpad), Loupedeck Live / CT
+- Compatible Hardware: [Logitech MX Creative Keypad](https://link.amazon/B014U7a9g) (affiliate link), MX Creative Console (Keypad + Dialpad), Loupedeck Live / CT
 - License: MIT
 
 ## Core Capabilities
