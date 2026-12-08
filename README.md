@@ -2,7 +2,7 @@
 
 I built AgentPad because running four or five coding agents at once turns into a game of whack-a-mole across terminal tabs. One session finishes while you're reading code, another sits stuck on a bash permission prompt for ten minutes, and you only find out when you go looking for it.
 
-AgentPad puts your sessions and their sub-agents onto the nine LCD keys of a [Logitech MX Creative Keypad](https://link.amazon/B08f9yW2Y) *(Amazon affiliate link; supports the project at no extra cost)*. Each key shows what one agent is doing, and pressing it brings that terminal forward. When nothing's running, the same nine keys act as a launchpad for your agents, editors, and shells.
+AgentPad puts your sessions and their sub-agents onto the nine LCD keys of a [Logitech MX Creative Keypad](https://link.amazon/B014U7a9g) *(Amazon affiliate link; supports the project at no extra cost)*. Each key shows what one agent is doing, and pressing it brings that terminal forward. When nothing's running, the same nine keys act as a launchpad for your agents, editors, and shells.
 
 ![AgentPad modes on the MX Creative Keypad](docs/screenshot.png)
 
@@ -48,7 +48,7 @@ Press **`>`** below the keypad to reach the second page of controls (included au
 
 ## Setup
 
-Requires Logi Options+ 6.4 or newer and an [MX Creative Keypad](https://link.amazon/B08f9yW2Y) *(affiliate link)*, MX Creative Console, or Loupedeck Live/CT.
+Requires Logi Options+ 6.4 or newer and an [MX Creative Keypad](https://link.amazon/B014U7a9g) *(affiliate link)*, MX Creative Console, or Loupedeck Live/CT.
 
 ### Step 1: Install AgentPad
 
